@@ -48,6 +48,11 @@ jobs:
           grep -n '^CC' Makefile | head -5
           echo "===== CC_VERSION test ====="
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -s --eval='dummy:;@echo $(CC)' dummy 2>/dev/null || true
+          # Fix legacy implicit-int declaration in pipa 4.19 source (GCC 11+ rejects it)
+          sed -i 's/^extern in_long_press;/extern int in_long_press;/' arch/arm64/kernel/smp.c
+          sed -i 's/-Werror=implicit-int/-Wno-error=implicit-int/g' Makefile
+          grep -n 'in_long_press' arch/arm64/kernel/smp.c | head -3
+          grep -n 'Werror=implicit-int' Makefile | head -3
 
       - name: Patch defconfig
         run: |
