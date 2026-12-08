@@ -51,6 +51,18 @@ jobs:
           # Fix legacy implicit-int declaration in pipa 4.19 source (GCC 11+ rejects it)
           sed -i 's/^extern in_long_press;/extern int in_long_press;/' arch/arm64/kernel/smp.c
           sed -i 's/-Werror=implicit-int/-Wno-error=implicit-int/g' Makefile
+          # GCC treats extern inline as no-emit; make these real extern declarations
+          sed -i 's/^extern inline bool is_critical_task/extern bool is_critical_task/' include/linux/sched.h
+          sed -i 's/^extern inline bool is_top_app/extern bool is_top_app/' include/linux/sched.h
+          sed -i 's/^extern inline bool is_inherit_top_app/extern bool is_inherit_top_app/' include/linux/sched.h
+          sed -i 's/^extern inline void set_inherit_top_app/extern void set_inherit_top_app/' include/linux/sched.h
+          sed -i 's/^extern inline void restore_inherit_top_app/extern void restore_inherit_top_app/' include/linux/sched.h
+          sed -i 's/^inline bool is_top_app/bool is_top_app/' kernel/sched/core.c
+          sed -i 's/^inline bool is_inherit_top_app/bool is_inherit_top_app/' kernel/sched/core.c
+          sed -i 's/^inline bool is_critical_task/bool is_critical_task/' kernel/sched/core.c
+          sed -i 's/^inline void set_inherit_top_app/void set_inherit_top_app/' kernel/sched/core.c
+          sed -i 's/^inline void restore_inherit_top_app/void restore_inherit_top_app/' kernel/sched/core.c
+          grep -n 'is_top_app' include/linux/sched.h kernel/sched/core.c | head -8
           grep -n 'in_long_press' arch/arm64/kernel/smp.c | head -3
           grep -n 'Werror=implicit-int' Makefile | head -3
 
