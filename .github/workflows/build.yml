@@ -1,0 +1,69 @@
+name: Build pipa 4.19 SukiSU Ultra Kernel
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential bc bison flex libssl-dev \
+            libncurses5-dev gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
+            cpio wget xz-utils
+
+      - name: Clone pipa 4.19 kernel source
+        run: |
+          git clone --depth=1 https://github.com/badnng/xiaomi_pipa_kernel.git -b pipa-t-oss kernel
+          cd kernel
+          rm -rf KernelSU
+          echo "===== kernel version ====="
+          head -5 Makefile
+
+      - name: Integrate SukiSU Ultra
+        run: |
+          cd kernel
+          git clone --depth=1 https://github.com/SukiSU-Ultra/SukiSU-Ultra.git KernelSU
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          grep -q 'kernelsu' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          echo "SukiSU integrated"
+
+      - name: Patch defconfig
+        run: |
+          cd kernel
+          D=arch/arm64/configs/pipa_user_defconfig
+          for c in CONFIG_KSU=y CONFIG_KPROBES=y CONFIG_KALLSYMS=y CONFIG_KALLSYMS_ALL=y CONFIG_KPM=y; do
+            grep -q "^$c" "$D" || echo "$c" >> "$D"
+          done
+          echo "===== defconfig tail ====="
+          tail -12 "$D"
+
+      - name: Build kernel
+        run: |
+          cd kernel
+          make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- pipa_user_defconfig
+          make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p artifacts
+          cp kernel/out/arch/arm64/boot/Image.gz artifacts/ 2>/dev/null || true
+          cp kernel/out/arch/arm64/boot/Image artifacts/ 2>/dev/null || true
+          cp kernel/out/.config artifacts/config 2>/dev/null || true
+          find kernel/out/arch/arm64/boot/dts -name '*.dtb' -exec cp {} artifacts/ \; 2>/dev/null || true
+          echo "===== artifacts ====="
+          ls -lah artifacts
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipa-sukisu-4.19
+          path: artifacts/
+          if-no-files-found: warn
