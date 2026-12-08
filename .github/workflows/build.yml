@@ -51,6 +51,7 @@ jobs:
           # Fix legacy implicit-int declaration in pipa 4.19 source (GCC 11+ rejects it)
           sed -i 's/^extern in_long_press;/extern int in_long_press;/' arch/arm64/kernel/smp.c
           sed -i 's/-Werror=/-Wno-error=/g; s/-Werror-implicit-function-declaration/-Wno-error=implicit-function-declaration/g' Makefile
+          sed -i 's/^static void nvt_set_gesture_mode()/static void nvt_set_gesture_mode(void)/' drivers/input/touchscreen/nt36532/nt36xxx.c
           # GCC treats extern inline as no-emit; make these real extern declarations
           sed -i 's/^extern inline bool is_critical_task/extern bool is_critical_task/' include/linux/sched.h
           sed -i 's/^extern inline bool is_top_app/extern bool is_top_app/' include/linux/sched.h
