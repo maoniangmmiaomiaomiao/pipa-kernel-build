@@ -80,6 +80,8 @@ jobs:
         run: |
           cd kernel
           D=arch/arm64/configs/pipa_user_defconfig
+          sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf-g240e1d0a5f52"/' "$D"
+          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
           for c in CONFIG_KSU=y CONFIG_KPROBES=y CONFIG_KALLSYMS=y CONFIG_KALLSYMS_ALL=y CONFIG_KPM=y; do
             grep -q "^$c" "$D" || echo "$c" >> "$D"
           done
