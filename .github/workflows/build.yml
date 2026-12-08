@@ -38,6 +38,15 @@ jobs:
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
           echo "SukiSU integrated"
 
+      - name: Patch python2 wrapper
+        run: |
+          cd kernel
+          sed -i '1s|.*|#!/usr/bin/env python3|' scripts/gcc-wrapper.py
+          sed -i 's|print "error, forbidden warning:", m.group(2)|print("error, forbidden warning:", m.group(2))|' scripts/gcc-wrapper.py
+          sed -i 's|^[[:space:]]*print line,[[:space:]]*$|            sys.stdout.write(line)|' scripts/gcc-wrapper.py
+          echo "===== patched wrapper ====="
+          sed -n '28,40p' scripts/gcc-wrapper.py
+
       - name: Patch defconfig
         run: |
           cd kernel
