@@ -3,6 +3,9 @@ name: Build pipa 4.19 SukiSU Ultra Kernel
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -58,33 +61,35 @@ jobs:
             make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- >> ../build.log 2>&1
             echo "MAKE_EXIT=$?" >> ../build.log
           fi
-          echo "BUILD_LOG_SIZE=$(wc -l < ../build.log)"
-          echo "===== LAST 120 LINES ====="
-          tail -120 ../build.log
+          cd ..
+          echo "BUILD_LOG_LINES=$(wc -l < build.log)"
+          echo "===== ERRORS ====="
+          grep -nE 'error:|Error|ERROR|fatal|undefined reference|No such file|cannot find|MAKE_EXIT|CONFIG_EXIT' build.log | tail -60 || true
+          echo "===== TAIL ====="
+          tail -60 build.log
 
-      - name: Dump errors to step summary
+      - name: Save diagnostics to repo branch
         if: always()
         run: |
           {
-            echo "## Build diagnostics"
+            echo "# Build diagnostics run ${{ github.run_id }}"
+            echo
+            echo "## Errors"
             echo '```text'
-            grep -nE 'error:|Error|ERROR|fatal|undefined reference|No such file|cannot find|MAKE_EXIT|CONFIG_EXIT' /tmp/pipabuild/build.log 2>/dev/null | tail -80 || true
+            grep -nE 'error:|Error|ERROR|fatal|undefined reference|No such file|cannot find|MAKE_EXIT|CONFIG_EXIT' build.log | tail -120 || true
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-          {
-            echo "## Build log tail"
+            echo
+            echo "## Log tail"
             echo '```text'
-            tail -100 /tmp/pipabuild/build.log 2>/dev/null || true
+            tail -200 build.log || true
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload full build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: /tmp/pipabuild/build.log
-          if-no-files-found: warn
+          } > diagnostics.md
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -B build-diagnostics
+          git add -f diagnostics.md
+          git commit -m "Diagnostics run ${{ github.run_id }}" || echo "nothing to commit"
+          git push -f origin build-diagnostics
 
       - name: Collect artifacts
         if: always()
@@ -94,8 +99,7 @@ jobs:
           cp kernel/out/arch/arm64/boot/Image artifacts/ 2>/dev/null || true
           cp kernel/out/.config artifacts/config 2>/dev/null || true
           find kernel/out/arch/arm64/boot/dts -name '*.dtb' -exec cp {} artifacts/ \; 2>/dev/null || true
-          echo "===== artifacts ====="
-          ls -lah artifacts
+          echo "===== artifacts ====="; ls -lah artifacts
 
       - name: Upload artifacts
         if: always()
@@ -108,4 +112,4 @@ jobs:
       - name: Fail if build failed
         if: always()
         run: |
-          grep -q 'MAKE_EXIT=0' /tmp/pipabuild/build.log || { echo "BUILD FAILED - see summary"; exit 1; }
+          grep -q 'MAKE_EXIT=0' build.log || { echo "BUILD FAILED - see build-diagnostics branch"; exit 1; }
