@@ -79,6 +79,9 @@ jobs:
       - name: Patch defconfig
         run: |
           cd kernel
+          # Prevent scripts/setlocalversion from appending "+" on dirty git tree.
+          # Empty .scmversion makes version exactly 4.19.157-perf-g240e1d0a5f52
+          touch .scmversion
           D=arch/arm64/configs/pipa_user_defconfig
           sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf-g240e1d0a5f52"/' "$D"
           sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
@@ -148,15 +151,13 @@ jobs:
           grep -q 'MAKE_EXIT=0' build.log || { echo "build failed, skip packaging"; exit 0; }
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3
           cd ak3
+          rm -rf .git .github
           rm -f Image Image.gz dtb dtbs zImage ramdisk.cpio.gz
           echo 'cHJvcGVydGllcygpIHsgJwprZXJuZWwuc3RyaW5nPVN1a2lTVS1VbHRyYSA0LjE5IGZvciBwaXBhCmRvLmRldmljZWNoZWNrPTAKZG8ubW9kdWxlcz0wCmRvLnN5c3RlbWxlc3M9MQpkby5jbGVhbnVwPTEKZG8uY2xlYW51cG9uYWJvcnQ9MApkZXZpY2UubmFtZTE9cGlwYQpzdXBwb3J0ZWQudmVyc2lvbnM9CnN1cHBvcnRlZC5wYXRjaGxldmVscz0Kc3VwcG9ydGVkLnZlbmRvcnBhdGNobGV2ZWxzPQonOyB9CgpibG9ja192YXJpYWJsZXMoKSB7CkJMT0NLPS9kZXYvYmxvY2svYm9vdGRldmljZS9ieS1uYW1lL2Jvb3Q7CklTX1NMT1RfREVWSUNFPWF1dG87ClJBTURJU0tfQ09NUFJFU1NJT049YXV0bzsKUEFUQ0hfVkJNRVRBX0ZMQUc9YXV0bzsKfQoKLiB0b29scy9hazMtY29yZS5zaDsKCmR1bXBfYm9vdDsKd3JpdGVfYm9vdDsK' | base64 -d > anykernel.sh
           cp ../kernel/out/arch/arm64/boot/Image ./Image
-          # prefer compressed Image.gz if available
           [ -f ../kernel/out/arch/arm64/boot/Image.gz ] && cp ../kernel/out/arch/arm64/boot/Image.gz ./Image.gz
-          # pipa uses stock dtb from boot; no dtb here means AK3 keeps stock
           cd ..
           zip -r9 pipa-sukisu-4.19-AnyKernel.zip ak3
-          echo "===== flashable zip ====="
           ls -lh pipa-sukisu-4.19-AnyKernel.zip
 
       - name: Upload artifacts
