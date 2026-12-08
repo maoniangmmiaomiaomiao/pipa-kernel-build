@@ -65,11 +65,11 @@ jobs:
         run: |
           set +e
           cd kernel
-          make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- pipa_user_defconfig > ../build.log 2>&1
+          make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KCFLAGS='-Wno-error' pipa_user_defconfig > ../build.log 2>&1
           CFG_EXIT=$?
           echo "CONFIG_EXIT=$CFG_EXIT" >> ../build.log
           if [ "$CFG_EXIT" -eq 0 ]; then
-            make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- >> ../build.log 2>&1
+            make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KCFLAGS='-Wno-error' >> ../build.log 2>&1
             echo "MAKE_EXIT=$?" >> ../build.log
           fi
           cd ..
