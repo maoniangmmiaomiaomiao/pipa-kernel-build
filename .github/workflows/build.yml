@@ -45,7 +45,7 @@ jobs:
           # Bypass the wrapper entirely by pointing CC at the real compiler.
           sed -i 's|^CC.*gcc-wrapper.py.*REAL_CC.*|CC = $(REAL_CC)|' Makefile
           echo "===== CC line ====="
-          grep -n '^CC' Makefile | head -5
+          grep -n '^CC' Makefile | head -5 || true
           echo "===== CC_VERSION test ====="
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -s --eval='dummy:;@echo $(CC)' dummy 2>/dev/null || true
           # Fix legacy implicit-int declaration in pipa 4.19 source (GCC 11+ rejects it)
@@ -63,13 +63,15 @@ jobs:
           sed -i 's/^inline bool is_critical_task/bool is_critical_task/' kernel/sched/core.c
           sed -i 's/^inline void set_inherit_top_app/void set_inherit_top_app/' kernel/sched/core.c
           sed -i 's/^inline void restore_inherit_top_app/void restore_inherit_top_app/' kernel/sched/core.c
-          grep -n 'is_top_app' include/linux/sched.h kernel/sched/core.c | head -8
-          grep -n 'in_long_press' arch/arm64/kernel/smp.c | head -3
-          grep -n 'Werror=implicit-int' Makefile | head -3
+          grep -n 'is_top_app' include/linux/sched.h kernel/sched/core.c | head -8 || true
+          grep -n 'in_long_press' arch/arm64/kernel/smp.c | head -3 || true
+          grep -n 'Werror=implicit-int' Makefile | head -3 || true
           # 4.19 has no linux/pgtable.h; it lives in asm/pgtable.h
-          sed -i 's|#include <linux/pgtable.h>|#include <asm/pgtable.h>|' KernelSU/kernel/feature/sucompat.c
+          if grep -q 'linux/pgtable.h' KernelSU/kernel/feature/sucompat.c; then
+            sed -i 's|#include <linux/pgtable.h>|#include <asm/pgtable.h>|' KernelSU/kernel/feature/sucompat.c
+          fi
           echo "===== pgtable include ====="
-          grep -n 'pgtable' KernelSU/kernel/feature/sucompat.c
+          grep -n 'pgtable' KernelSU/kernel/feature/sucompat.c || true
 
       - name: Patch defconfig
         run: |
