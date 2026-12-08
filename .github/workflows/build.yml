@@ -66,6 +66,10 @@ jobs:
           grep -n 'is_top_app' include/linux/sched.h kernel/sched/core.c | head -8
           grep -n 'in_long_press' arch/arm64/kernel/smp.c | head -3
           grep -n 'Werror=implicit-int' Makefile | head -3
+          # 4.19 has no linux/pgtable.h; it lives in asm/pgtable.h
+          sed -i 's|#include <linux/pgtable.h>|#include <asm/pgtable.h>|' KernelSU/kernel/feature/sucompat.c
+          echo "===== pgtable include ====="
+          grep -n 'pgtable' KernelSU/kernel/feature/sucompat.c
 
       - name: Patch defconfig
         run: |
