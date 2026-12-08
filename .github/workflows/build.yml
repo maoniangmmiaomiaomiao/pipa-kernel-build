@@ -50,7 +50,7 @@ jobs:
           make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -s --eval='dummy:;@echo $(CC)' dummy 2>/dev/null || true
           # Fix legacy implicit-int declaration in pipa 4.19 source (GCC 11+ rejects it)
           sed -i 's/^extern in_long_press;/extern int in_long_press;/' arch/arm64/kernel/smp.c
-          sed -i 's/-Werror=implicit-int/-Wno-error=implicit-int/g; s/-Werror=strict-prototypes/-Wno-error=strict-prototypes/g' Makefile
+          sed -i 's/-Werror=/-Wno-error=/g; s/-Werror-implicit-function-declaration/-Wno-error=implicit-function-declaration/g' Makefile
           # GCC treats extern inline as no-emit; make these real extern declarations
           sed -i 's/^extern inline bool is_critical_task/extern bool is_critical_task/' include/linux/sched.h
           sed -i 's/^extern inline bool is_top_app/extern bool is_top_app/' include/linux/sched.h
