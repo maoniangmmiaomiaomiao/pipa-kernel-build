@@ -72,6 +72,31 @@ jobs:
           fi
           echo "===== pgtable include ====="
           grep -n 'pgtable' KernelSU/kernel/feature/sucompat.c || true
+          echo "===== patch bq2597x float -> fixed-point (GCC -mgeneral-regs-only) ====="
+          python3 - <<'PYEOF'
+p='kernel/drivers/power/supply/ti/bq2597x_charger_pipa.c'
+s=open(p).read()
+macros={
+ 'IBUS':1562500,'VBUS':3750000,'VAC':5000000,'VOUT':1250000,'VBAT':1257500,
+ 'IBAT':3125000,'TSBUS':977,'TSBAT':977,'TDIE':500000,
+}
+ov='\n/* 4.19 GCC -mgeneral-regs-only: float -> fixed-point x1e6 */\n'
+for k,v in macros.items():
+    ov += '#undef SC8551_%s_ADC_LSB\n#define SC8551_%s_ADC_LSB %dU\n' % (k,k,v)
+assert '#include "bq25970_reg.h"' in s
+s=s.replace('#include "bq25970_reg.h"','#include "bq25970_reg.h"'+ov,1)
+assert 'static float sc8551_adc_lsb[]' in s
+s=s.replace('static float sc8551_adc_lsb[]','static unsigned int sc8551_adc_lsb[]',1)
+old_mul='*result = (int)(t * sc8551_adc_lsb[channel]);'
+assert old_mul in s
+s=s.replace(old_mul,'*result = (int)(((s64)t * (s64)sc8551_adc_lsb[channel]) / 1000000LL);',1)
+old_cal='t = t * (1 + 1.803 * 0.001);'
+assert old_cal in s
+s=s.replace(old_cal,'t = (s16)(((s64)t * 1001803LL) / 1000000LL);',1)
+open(p,'w').write(s)
+print('bq2597x fixed-point patch applied')
+PYEOF
+          grep -n 'fixed-point\|sc8551_adc_lsb\|1001803' kernel/drivers/power/supply/ti/bq2597x_charger_pipa.c | head
 
       - name: Patch defconfig
         run: |
