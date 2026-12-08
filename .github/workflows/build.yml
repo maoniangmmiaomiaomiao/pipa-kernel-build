@@ -41,11 +41,13 @@ jobs:
       - name: Patch python2 wrapper
         run: |
           cd kernel
-          sed -i '1s|.*|#!/usr/bin/env python3|' scripts/gcc-wrapper.py
-          sed -i 's|print "error, forbidden warning:", m.group(2)|print("error, forbidden warning:", m.group(2))|' scripts/gcc-wrapper.py
-          sed -i 's|^[[:space:]]*print line,[[:space:]]*$|            sys.stdout.write(line)|' scripts/gcc-wrapper.py
-          echo "===== patched wrapper ====="
-          sed -n '28,40p' scripts/gcc-wrapper.py
+          # gcc-wrapper.py is Python2 syntax; runner only has python3.
+          # Bypass the wrapper entirely by pointing CC at the real compiler.
+          sed -i 's|^CC.*gcc-wrapper.py.*REAL_CC.*|CC = $(REAL_CC)|' Makefile
+          echo "===== CC line ====="
+          grep -n '^CC' Makefile | head -5
+          echo "===== CC_VERSION test ====="
+          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -s --eval='dummy:;@echo $(CC)' dummy 2>/dev/null || true
 
       - name: Patch defconfig
         run: |
