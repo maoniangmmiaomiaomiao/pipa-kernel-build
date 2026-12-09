@@ -1,0 +1,115 @@
+name: build-pipa-stage1
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 unzip wget zip zstd
+
+      - name: toolchain (proton-clang 20210522)
+        run: |
+          mkdir -p ~/tc && cd ~/tc
+          wget -q https://github.com/kdrag0n/proton-clang/archive/refs/tags/20210522.zip
+          unzip -q 20210522.zip
+          ls
+          ~/tc/proton-clang-20210522/bin/clang --version | head -3
+
+      - name: clone kernel tree
+        run: |
+          git clone --depth=1 -b pipa-t-oss https://github.com/badnng/xiaomi_pipa_kernel.git k
+          cd k && echo "HEAD=$(git rev-parse --short=12 HEAD)" && grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
+
+      - name: install factory config
+        run: |
+          cp factory_config.txt k/arch/arm64/configs/pipa_factory_defconfig
+          cd k
+          # 关键：让 LOCALVERSION 精确等于真机，且关掉 AUTO
+          sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf-g240e1d0a5f52"/' arch/arm64/configs/pipa_factory_defconfig
+          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' arch/arm64/configs/pipa_factory_defconfig
+          grep -E "LOCALVERSION|MODVERSIONS|^CONFIG_PREEMPT=|^CONFIG_SMP=" arch/arm64/configs/pipa_factory_defconfig
+
+      - name: configure
+        run: |
+          cd k
+          export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          make $MAKE_ARGS pipa_factory_defconfig 2>&1 | tail -20
+          # 用原厂 config 直接编译，不 olddefconfig，尽量保留全部选项；只补齐缺失符号
+          make $MAKE_ARGS olddefconfig 2>&1 | tail -10
+          echo "=== 关键项核对 ==="
+          grep -E "CONFIG_LOCALVERSION=|CONFIG_LOCALVERSION_AUTO|CONFIG_MODVERSIONS|CONFIG_PREEMPT=|CONFIG_SMP=|CONFIG_MODULE_UNLOAD" out/.config
+          echo "=== 被丢弃的原厂选项（可能导致功能差异）==="
+          python3 - <<'PY'
+          import re
+          fac = set()
+          for line in open('arch/arm64/configs/pipa_factory_defconfig'):
+              line=line.strip()
+              if line.startswith('CONFIG_'): fac.add(line.split('=')[0].split(' ')[0])
+          got = set()
+          for line in open('out/.config'):
+              line=line.strip()
+              if line.startswith('CONFIG_'): got.add(line.split('=')[0].split(' ')[0])
+          lost = sorted(fac-got)
+          print("factory_syms=%d  built_syms=%d  lost=%d" % (len(fac),len(got),len(lost)))
+          for s in lost[:80]: print("LOST", s)
+          PY
+
+      - name: build
+        run: |
+          cd k
+          export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          set +e
+          make $MAKE_ARGS -j$(nproc) 2>&1 | tail -120
+          echo "BUILD_RC=${PIPESTATUS[0]}"
+          ls -l out/arch/arm64/boot/Image 2>/dev/null || echo "NO_IMAGE"
+
+      - name: verify vermagic
+        run: |
+          cd k
+          {
+          echo "### vermagic verification"
+          if [ -f out/arch/arm64/boot/Image ]; then
+            # 从 Image 里搜 vermagic 字符串
+            strings -a out/arch/arm64/boot/Image 2>/dev/null | grep -E "^4\.19\.157" | head -5
+            echo "--- expect ---"
+            echo "4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64"
+          else
+            echo "NO_IMAGE_BUILT"
+          fi
+          echo "### module vermagic sample"
+          find out -name '*.ko' | head -1 | xargs -r -I{} sh -c 'strings -a {} | grep -m1 "^4\.19\.157"'
+          } > verify.txt 2>&1
+          cat verify.txt
+
+      - name: publish result
+        if: always()
+        run: |
+          { echo "=== stage1 run ==="; date -u; echo; cat k/verify.txt 2>/dev/null; echo; echo "--- config diff summary ---"; grep -cE '^CONFIG_' k/out/.config 2>/dev/null; } > stage1-result.txt
+          git config user.email ci@local; git config user.name ci
+          git add stage1-result.txt; git commit -m "stage1 result [skip ci]" || echo nochange
+          git push origin HEAD:main || echo PUSH_FAIL
+
+      - name: upload image
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stage1-image
+          path: |
+            k/out/arch/arm64/boot/Image
+            k/verify.txt
+          retention-days: 14
+          if-no-files-found: warn
