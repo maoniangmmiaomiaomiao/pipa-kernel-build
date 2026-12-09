@@ -1,52 +1,126 @@
-### base HEAD
+### badnng
 d1c79e2440bfe04cf3209378e7ac910812e24958
 VERSION = 4
 PATCHLEVEL = 19
 SUBLEVEL = 157
-### patches
+### liyafe
+3ebb63388f1c84d894a719411b51c131b64c729b
+VERSION = 4
+PATCHLEVEL = 19
+SUBLEVEL = 325
+### liyafe pipa defconfigs
+pipa_defconfig
+pipa_stock-defconfig
+### liyafe has susfs in tree
+-rw-r--r-- 1 runner runner 32079 Dec  9 16:07 fs/susfs.c
+-rw-r--r-- 1 runner runner  5921 Dec  9 16:07 include/linux/susfs.h
+### badnng proc_namespace path
+-rw-r--r-- 1 runner runner 8198 Dec  9 16:07 fs/proc_namespace.c
+### badnng susfs in tree
+NONE
 total 664
--rw-r--r-- 1 runner runner 246488 Dec  9 16:03 A_liyafe240.patch
--rw-r--r-- 1 runner runner 180029 Dec  9 16:03 B_liyafe240add.patch
--rw-r--r-- 1 runner runner 181560 Dec  9 16:03 C_to419.patch
--rw-r--r-- 1 runner runner  63387 Dec  9 16:03 D_tn210.patch
-### patch check results
-===== patches/A_liyafe240.patch
-===== patches/B_liyafe240add.patch
-===== patches/C_to419.patch
-===== patches/D_tn210.patch
-PROBE_CHECK_DONE
-### hook files
-OK   fs/namei.c
-OK   fs/dcache.c
-OK   fs/open.c
-OK   fs/stat.c
-OK   fs/exec.c
-OK   fs/namespace.c
-OK   fs/read_write.c
-OK   fs/readdir.c
-OK   fs/statfs.c
-OK   fs/super.c
-OK   fs/devpts/inode.c
-OK   fs/notify/fdinfo.c
-OK   kernel/sys.c
-OK   kernel/reboot.c
-OK   kernel/kallsyms.c
-OK   security/selinux/avc.c
-OK   fs/proc/cmdline.c
-OK   fs/proc/base.c
-OK   fs/proc/task_mmu.c
-OK   fs/proc/fd.c
-MISS fs/proc/proc_namespace.c
-OK   mm/memory.c
-OK   block/ioprio.c
-OK   drivers/tty/pty.c
-OK   drivers/input/input.c
-### existing ksu hooks
-NO_KSU_HOOKS
-### defconfigs
-pipa_user_defconfig
-### defconfig MODVERSIONS/LOCALVERSION
-CONFIG_LOCALVERSION="-perf"
-CONFIG_LOCALVERSION_AUTO=y
-CONFIG_MODVERSIONS=y
-### done
+-rw-r--r-- 1 runner runner 246488 Dec  9 16:07 A.patch
+-rw-r--r-- 1 runner runner 180029 Dec  9 16:07 B.patch
+-rw-r--r-- 1 runner runner 181560 Dec  9 16:07 C.patch
+-rw-r--r-- 1 runner runner  63387 Dec  9 16:07 D.patch
+### patch file headers (first 3 diff targets)
+diff --git a/block/ioprio.c b/block/ioprio.c
+diff --git a/drivers/tty/pty.c b/drivers/tty/pty.c
+diff --git a/fs/dcache.c b/fs/dcache.c
+diff --git a/block/ioprio.c b/block/ioprio.c
+diff --git a/fs/Makefile b/fs/Makefile
+diff --git a/fs/namei.c b/fs/namei.c
+diff --git a/block/ioprio.c b/block/ioprio.c
+diff --git a/fs/Makefile b/fs/Makefile
+diff --git a/fs/namei.c b/fs/namei.c
+diff --git a/drivers/input/input.c b/drivers/input/input.c
+diff --git a/fs/Makefile b/fs/Makefile
+diff --git a/fs/devpts/inode.c b/fs/devpts/inode.c
+
+========== patches/A.patch vs badnng 4.19.157 ==========
+patch_rc=1
+  total_hunks=54
+  failed_hunks=66
+  fuzzy_hunks=52
+  failed_files:
+    fs/namei.c
+    fs/namespace.c
+    fs/notify/fdinfo.c
+    fs/proc/cmdline.c
+    fs/proc/fd.c
+    fs/proc/task_mmu.c
+    fs/proc_namespace.c
+    fs/readdir.c
+    fs/stat.c
+    fs/statfs.c
+    kernel/kallsyms.c
+  --- rejected-file detail ---
+can't find file to patch at input line 2787
+can't find file to patch at input line 6188
+can't find file to patch at input line 6553
+---
+
+========== patches/B.patch vs badnng 4.19.157 ==========
+patch_rc=1
+  total_hunks=70
+  failed_hunks=3
+  fuzzy_hunks=57
+  failed_files:
+    kernel/kallsyms.c
+  --- rejected-file detail ---
+---
+
+========== patches/C.patch vs badnng 4.19.157 ==========
+patch_rc=1
+  total_hunks=55
+  failed_hunks=2
+  fuzzy_hunks=46
+  failed_files:
+  --- rejected-file detail ---
+---
+
+========== patches/D.patch vs badnng 4.19.157 ==========
+patch_rc=1
+  total_hunks=53
+  failed_hunks=1
+  fuzzy_hunks=47
+  failed_files:
+  --- rejected-file detail ---
+---
+PROBE3_DONE
+
+========== git apply --3way A.patch ==========
+rc=1
+error: fs/proc_namespace.c: patch does not apply
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+error: patch failed: fs/readdir.c:20
+error: fs/readdir.c: patch does not apply
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+error: patch failed: fs/stat.c:17
+error: fs/stat.c: patch does not apply
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+error: patch failed: fs/statfs.c:9
+error: fs/statfs.c: patch does not apply
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+error: fs/susfs.c: does not exist in index
+error: include/linux/susfs.h: does not exist in index
+error: include/linux/susfs_def.h: does not exist in index
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+error: patch failed: kernel/kallsyms.c:657
+error: kernel/kallsyms.c: patch does not apply
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+error: patch failed: kernel/sys.c:1241
+error: kernel/sys.c: patch does not apply
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+error: repository lacks the necessary blob to perform 3-way merge.
+Falling back to direct application...
+  conflicts=0
+  susfs_files:
+    NONE
