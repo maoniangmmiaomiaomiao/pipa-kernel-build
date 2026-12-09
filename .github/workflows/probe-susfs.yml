@@ -8,58 +8,73 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-
-      - name: clone pipa factory tree
+      - name: clone trees
         run: |
           git clone --depth=1 -b pipa-t-oss https://github.com/badnng/xiaomi_pipa_kernel.git base
-          { echo "### base HEAD"; cd base && git rev-parse HEAD; grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile; } > /tmp/res.txt
+          git clone --depth=1 -b android15-lineage22-mod https://github.com/liyafe1997/kernel_xiaomi_sm8250_mod.git lyf || echo "LYF_CLONE_FAIL"
+          {
+            echo "### badnng"; (cd base && git rev-parse HEAD && grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile)
+            echo "### liyafe"; (cd lyf 2>/dev/null && git rev-parse HEAD && grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile) 2>/dev/null || echo NA
+            echo "### liyafe pipa defconfigs"; (cd lyf 2>/dev/null && ls arch/arm64/configs/ | grep -i pipa) 2>/dev/null || echo NA
+            echo "### liyafe has susfs in tree"; (cd lyf 2>/dev/null && ls -l fs/susfs.c include/linux/susfs.h 2>/dev/null) 2>/dev/null || echo NONE
+            echo "### badnng proc_namespace path"; (cd base && ls -l fs/proc_namespace.c 2>/dev/null || echo MISSING)
+            echo "### badnng susfs in tree"; (cd base && ls -l fs/susfs.c include/linux/susfs.h 2>/dev/null) || echo NONE
+          } > probe-result.txt 2>&1
 
       - name: fetch patches
         run: |
           mkdir -p patches
-          curl -fsSL -o patches/A_liyafe240.patch  https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe.patch  || echo "A_DLFAIL" >> /tmp/res.txt
-          curl -fsSL -o patches/B_liyafe240add.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe-additions.patch || echo "B_DLFAIL" >> /tmp/res.txt
-          curl -fsSL -o patches/C_to419.patch      https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs_patch_to_4.19.patch || echo "C_DLFAIL" >> /tmp/res.txt
-          curl -fsSL -o patches/D_tn210.patch      https://raw.githubusercontent.com/TheNoxS1d/susfs-kernel-4.19/susfs-2.1.0/kernel_patches/50_add_susfs_in_kernel-4.19.patch || echo "D_DLFAIL" >> /tmp/res.txt
-          { echo "### patches"; ls -l patches/; } >> /tmp/res.txt
+          curl -fsSL -o patches/A.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe.patch || echo "A_DLFAIL" >> probe-result.txt
+          curl -fsSL -o patches/B.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe-additions.patch || echo "B_DLFAIL" >> probe-result.txt
+          curl -fsSL -o patches/C.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs_patch_to_4.19.patch || echo "C_DLFAIL" >> probe-result.txt
+          curl -fsSL -o patches/D.patch https://raw.githubusercontent.com/TheNoxS1d/susfs-kernel-4.19/susfs-2.1.0/kernel_patches/50_add_susfs_in_kernel-4.19.patch || echo "D_DLFAIL" >> probe-result.txt
+          ls -l patches/ >> probe-result.txt 2>&1
+          echo "### patch file headers (first 3 diff targets)" >> probe-result.txt
+          for p in patches/*.patch; do echo "-- $p"; grep -m3 '^diff --git' "$p" >> probe-result.txt; done
 
-      - name: check patches
+      - name: dry-run patch against badnng 4.19.157
         run: |
           set +e
-          echo "### patch check results" >> /tmp/res.txt
-          for p in patches/*.patch; do
-            echo "===== $p" >> /tmp/res.txt
-            rm -rf t; cp -a base t; cd t
-            git apply -p1 --check -v "../$p" > ../chk.log 2>&1
-            echo "EXIT=$?" >> ../res.txt
-            grep -E '^error: patch failed' ../chk.log | sed 's/^error: patch failed: /  FAILHUNK /' | sort -u >> ../res.txt
-            echo "  confl_hunks=$(grep -cE '^error: patch failed' ../chk.log)" >> ../res.txt
-            cd ..
+          for p in patches/A.patch patches/B.patch patches/C.patch patches/D.patch; do
+            echo "" >> probe-result.txt
+            echo "========== $p vs badnng 4.19.157 ==========" >> probe-result.txt
+            rm -rf t; cp -a base t
+            ( cd t && patch -p1 --dry-run --forward --fuzz=3 --no-backup-if-mismatch < "../$p" ) > chk.log 2>&1
+            rc=$?
+            echo "patch_rc=$rc" >> probe-result.txt
+            grep -cE '^Hunk #[0-9]+ (FAILED|succeeded)' chk.log >> /dev/null
+            echo "  total_hunks=$(grep -cE '^Hunk #[0-9]+ succeeded' chk.log)" >> probe-result.txt
+            echo "  failed_hunks=$(grep -cE '^Hunk #[0-9]+ FAILED' chk.log)" >> probe-result.txt
+            echo "  fuzzy_hunks=$(grep -cE '^Hunk #[0-9]+ succeeded at [0-9]+ \(offset' chk.log)" >> probe-result.txt
+            echo "  failed_files:" >> probe-result.txt
+            grep -E '^Hunk #[0-9]+ FAILED' chk.log | sed 's/.*at [0-9]*.*//' | head -3 >> /dev/null
+            grep -B1 -E '^Hunk #[0-9]+ FAILED' chk.log | grep -oE '[a-zA-Z0-9_/.-]+\.(c|h)' | sort -u | sed 's/^/    /' >> probe-result.txt
+            echo "  --- rejected-file detail ---" >> probe-result.txt
+            grep -E '^(patching file|can.t find file to patch)' chk.log | tail -30 >> probe-result.txt
+            echo "---" >> probe-result.txt
           done
-          echo "PROBE_CHECK_DONE" >> /tmp/res.txt
+          echo "PROBE3_DONE" >> probe-result.txt
 
-      - name: inspect tree
+      - name: git apply --3way probe on A
         run: |
           set +e
-          cd base
-          echo "### hook files" >> /tmp/res.txt
-          for f in fs/namei.c fs/dcache.c fs/open.c fs/stat.c fs/exec.c fs/namespace.c fs/read_write.c fs/readdir.c fs/statfs.c fs/super.c fs/devpts/inode.c fs/notify/fdinfo.c kernel/sys.c kernel/reboot.c kernel/kallsyms.c security/selinux/avc.c fs/proc/cmdline.c fs/proc/base.c fs/proc/task_mmu.c fs/proc/fd.c fs/proc/proc_namespace.c mm/memory.c block/ioprio.c drivers/tty/pty.c drivers/input/input.c; do
-            [ -f "$f" ] && echo "OK   $f" >> /tmp/res.txt || echo "MISS $f" >> /tmp/res.txt
-          done
-          echo "### existing ksu hooks" >> /tmp/res.txt
-          grep -n "ksu_handle_setresuid\|ksu_handle_sys_reboot\|ksu_input_hook" kernel/sys.c kernel/reboot.c drivers/input/input.c 2>/dev/null >> /tmp/res.txt || echo "NO_KSU_HOOKS" >> /tmp/res.txt
-          echo "### defconfigs" >> /tmp/res.txt
-          ls arch/arm64/configs/ | grep -i pipa >> /tmp/res.txt
-          echo "### defconfig MODVERSIONS/LOCALVERSION" >> /tmp/res.txt
-          grep -E "MODVERSIONS|LOCALVERSION" arch/arm64/configs/pipa_user_defconfig 2>/dev/null >> /tmp/res.txt || echo "none" >> /tmp/res.txt
-          echo "### done" >> /tmp/res.txt
+          echo "" >> probe-result.txt
+          echo "========== git apply --3way A.patch ==========" >> probe-result.txt
+          rm -rf t; cp -a base t; cd t
+          git init -q . ; git config user.email a@b; git config user.name a
+          git add -A >/dev/null 2>&1; git commit -qm base >/dev/null 2>&1
+          git apply --3way --whitespace=nowarn ../patches/A.patch > ../a3.log 2>&1
+          echo "rc=$?" >> ../probe-result.txt
+          tail -30 ../a3.log >> ../probe-result.txt
+          echo "  conflicts=$(git ls-files -u | wc -l)" >> ../probe-result.txt
+          echo "  susfs_files:" >> ../probe-result.txt
+          ls -l fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h 2>/dev/null >> ../probe-result.txt || echo "    NONE" >> ../probe-result.txt
+          cd ..
 
-      - name: publish results to repo
+      - name: publish
         if: always()
         run: |
-          cp /tmp/res.txt probe-result.txt
-          git config user.email "ci@local"
-          git config user.name "ci"
+          git config user.email "ci@local"; git config user.name "ci"
           git add probe-result.txt
-          git commit -m "probe: susfs patch compatibility result [skip ci]" || echo "nochange"
-          git push origin HEAD:main || echo "PUSH_FAIL"
+          git commit -m "probe3 result [skip ci]" || echo nochange
+          git push origin HEAD:main || echo PUSH_FAIL
