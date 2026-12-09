@@ -16,7 +16,10 @@ env:
   KERNEL_BRANCH: pipa-t-oss
   NOVA_REPO: https://github.com/SukiSU-Nova/SukiSU-Nova.git
   NOVA_BRANCH: builtin
-  LOCALVERSION: "-perf-g240e1d0a5f52"
+  KVER_SUFFIX: "-perf-g240e1d0a5f52"   # 只写进 CONFIG_LOCALVERSION
+  # scripts/setlocalversion:204-215 会在 LOCALVERSION 未设定时追加 "+"，破坏 vermagic 匹配，
+  # 这里显式设空串让 ${LOCALVERSION+set} 成立，从而跳过追加。
+  LOCALVERSION: ""
 
 jobs:
   build:
@@ -104,7 +107,7 @@ jobs:
         run: |
           cd k
           D=arch/arm64/configs/pipa_user_defconfig
-          sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"$LOCALVERSION\"|" "$D"
+          sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"$KVER_SUFFIX\"|" "$D"
           sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
           sed -i 's/-Werror=/-Wno-error=/g' Makefile
           grep -q '^CONFIG_KSU=y' "$D" || echo 'CONFIG_KSU=y' >> "$D"
