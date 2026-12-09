@@ -56,9 +56,12 @@ jobs:
         run: |
           mkdir -p work
           cd k
-          ln -sfn ../nova/kernel drivers/kernelsu
+          ln -sfn "$GITHUB_WORKSPACE/nova/kernel" drivers/kernelsu
+          echo "symlink -> $(readlink drivers/kernelsu)"
+          ls -l drivers/kernelsu/Kconfig || { echo "SYMLINK BROKEN"; exit 1; }
           grep -q kernelsu drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
-          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '0,/^endmenu/s//source "drivers/kernelsu/Kconfig"\nendmenu/' drivers/Kconfig
+          python3 ../susfs/wire_nova.py
+          grep -n 'kernelsu' drivers/Kconfig
           echo "--- Makefile tail ---"; tail -3 drivers/Makefile
           echo "--- Kconfig tail ---"; tail -4 drivers/Kconfig
           ls -l drivers/kernelsu/Kconfig
