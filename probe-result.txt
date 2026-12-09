@@ -1,0 +1,52 @@
+### base HEAD
+d1c79e2440bfe04cf3209378e7ac910812e24958
+VERSION = 4
+PATCHLEVEL = 19
+SUBLEVEL = 157
+### patches
+total 664
+-rw-r--r-- 1 runner runner 246488 Dec  9 16:03 A_liyafe240.patch
+-rw-r--r-- 1 runner runner 180029 Dec  9 16:03 B_liyafe240add.patch
+-rw-r--r-- 1 runner runner 181560 Dec  9 16:03 C_to419.patch
+-rw-r--r-- 1 runner runner  63387 Dec  9 16:03 D_tn210.patch
+### patch check results
+===== patches/A_liyafe240.patch
+===== patches/B_liyafe240add.patch
+===== patches/C_to419.patch
+===== patches/D_tn210.patch
+PROBE_CHECK_DONE
+### hook files
+OK   fs/namei.c
+OK   fs/dcache.c
+OK   fs/open.c
+OK   fs/stat.c
+OK   fs/exec.c
+OK   fs/namespace.c
+OK   fs/read_write.c
+OK   fs/readdir.c
+OK   fs/statfs.c
+OK   fs/super.c
+OK   fs/devpts/inode.c
+OK   fs/notify/fdinfo.c
+OK   kernel/sys.c
+OK   kernel/reboot.c
+OK   kernel/kallsyms.c
+OK   security/selinux/avc.c
+OK   fs/proc/cmdline.c
+OK   fs/proc/base.c
+OK   fs/proc/task_mmu.c
+OK   fs/proc/fd.c
+MISS fs/proc/proc_namespace.c
+OK   mm/memory.c
+OK   block/ioprio.c
+OK   drivers/tty/pty.c
+OK   drivers/input/input.c
+### existing ksu hooks
+NO_KSU_HOOKS
+### defconfigs
+pipa_user_defconfig
+### defconfig MODVERSIONS/LOCALVERSION
+CONFIG_LOCALVERSION="-perf"
+CONFIG_LOCALVERSION_AUTO=y
+CONFIG_MODVERSIONS=y
+### done
