@@ -253,4 +253,29 @@ if '-Werror=' in s:
     s = re.sub(r'-Werror(?![=\w-])', '-Wno-error', s)
     wr(p, s); log('[D] Makefile -Werror -> -Wno-error')
 
+
+# ========== E. bq2597x NEON 浮点：解除 -mgeneral-regs-only ==========
+# arch/arm64/Makefile:55 全局加 -mgeneral-regs-only，但原厂 bq2597x_charger_pipa.c
+# 在 kernel_neon_begin()/end() 区内合法使用 float 做 ADC 校准。
+# 标准做法同 lib/raid6/Makefile:47-51：CFLAGS_REMOVE_<obj>.o += -mgeneral-regs-only
+def fix_bq_neon():
+    p = 'drivers/power/supply/ti/Makefile'
+    if not os.path.exists(p):
+        log('[E-SKIP] ti/Makefile absent'); return
+    s = rd(p)
+    line = 'CFLAGS_REMOVE_bq2597x_charger_pipa.o += -mgeneral-regs-only\n'
+    if 'CFLAGS_REMOVE_bq2597x_charger_pipa.o' in s:
+        log('[E-SKIP] already present'); return
+    # 插到 PIPA 那行之后，保证作用域正确
+    anchor = 'obj-$(CONFIG_BQ2597X_CHARGE_PUMP_PIPA)'
+    idx = s.find(anchor)
+    if idx < 0:
+        s = s + '\n' + line
+    else:
+        eol = s.find('\n', idx)
+        s = s[:eol+1] + line + s[eol+1:]
+    wr(p, s); log('[E] CFLAGS_REMOVE bq2597x_charger_pipa.o -mgeneral-regs-only')
+
+fix_bq_neon()
+
 print('=== PATCH_DONE fixes=%d ===' % len(LOG))
