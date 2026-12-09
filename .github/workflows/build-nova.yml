@@ -111,7 +111,7 @@ jobs:
           sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
           sed -i 's/-Werror=/-Wno-error=/g' Makefile
           grep -q '^CONFIG_KSU=y' "$D" || echo 'CONFIG_KSU=y' >> "$D"
-          for opt in KPROBES KALLSYMS KALLSYMS_ALL; do
+          for opt in KPROBES KALLSYMS KALLSYMS_ALL KPM; do
             grep -q "^CONFIG_$opt=y" "$D" || echo "CONFIG_$opt=y" >> "$D"
           done
           if [ "${{ inputs.enable_susfs }}" = "true" ]; then
