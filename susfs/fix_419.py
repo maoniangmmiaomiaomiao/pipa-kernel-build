@@ -217,6 +217,34 @@ if os.path.isdir(NOVA):
         if '#include <linux/pgtable.h>' in s:
             wr(p, s.replace('#include <linux/pgtable.h>', '#include <asm/pgtable.h>')); log('[C5] sucompat pgtable')
 
+# ========== W. 绕过 python2 gcc-wrapper ==========
+# Makefile:424  CC = $(PYTHON) $(srctree)/scripts/gcc-wrapper.py $(REAL_CC)
+# runner 只有 python3，wrapper 崩溃 -> $(CC) --version 失败 -> GCC_VERSION 非法
+# -> init/Kconfig:16 "default $(shell,...)" 语法错误。
+p = 'Makefile'
+s = rd(p); n0 = s
+s = re.sub(r'^CC\s*=\s*\$\(PYTHON\)\s+\$\(srctree\)/scripts/gcc-wrapper\.py\s+\$\(REAL_CC\)\s*$',
+           'CC = $(REAL_CC)', s, flags=re.M)
+if s != n0:
+    wr(p, s); log('[W1] Makefile CC wrapper bypassed')
+else:
+    log('[W1-SKIP] CC line already patched or pattern absent')
+
+# PYTHON2 引用（scripts 里可能有）统一改 python3
+p = 'Makefile'
+s = rd(p)
+if 'PYTHON2\t\t= python2' in s:
+    wr(p, s.replace('PYTHON2\t\t= python2', 'PYTHON2\t\t= python3')); log('[W2] PYTHON2 -> python3')
+
+# gcc-wrapper.py 若仍被引用，转成 py3 语法（兜底）
+p = 'scripts/gcc-wrapper.py'
+if os.path.exists(p):
+    s = rd(p)
+    if 'print "error, forbidden warning:"' in s:
+        s = s.replace('print "error, forbidden warning:", m.group(2)',
+                      'print("error, forbidden warning:", m.group(2))')
+        wr(p, s); log('[W3] gcc-wrapper.py -> py3')
+
 # ========== D. Werror 降级 ==========
 p = 'Makefile'
 s = rd(p)
