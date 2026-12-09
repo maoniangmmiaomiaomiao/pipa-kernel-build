@@ -1,64 +1,65 @@
 name: probe-susfs-apply
 on: workflow_dispatch
+permissions:
+  contents: write
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: clone badnng pipa tree (4.19.157 factory)
+      - name: clone pipa factory tree
         run: |
           git clone --depth=1 -b pipa-t-oss https://github.com/badnng/xiaomi_pipa_kernel.git base
-          cd base && echo "HEAD=$(git rev-parse --short HEAD)"
-          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
+          { echo "### base HEAD"; cd base && git rev-parse HEAD; grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile; } > /tmp/res.txt
 
-      - name: fetch candidate patches
+      - name: fetch patches
         run: |
           mkdir -p patches
-          curl -fsSL -o patches/A_liyafe240.patch  https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe.patch  || echo "A_DLFAIL"
-          curl -fsSL -o patches/B_liyafe240add.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe-additions.patch || echo "B_DLFAIL"
-          curl -fsSL -o patches/C_to419.patch      https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs_patch_to_4.19.patch || echo "C_DLFAIL"
-          curl -fsSL -o patches/D_tn210.patch      https://raw.githubusercontent.com/TheNoxS1d/susfs-kernel-4.19/susfs-2.1.0/kernel_patches/50_add_susfs_in_kernel-4.19.patch || echo "D_DLFAIL"
-          curl -fsSL -o patches/E_yanglove.py      https://raw.githubusercontent.com/yanglove520/pipa-sukisu-nova/susfs-v2-exp/scripts/apply_susfs_v2_419.py || echo "E_DLFAIL"
-          ls -l patches/
+          curl -fsSL -o patches/A_liyafe240.patch  https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe.patch  || echo "A_DLFAIL" >> /tmp/res.txt
+          curl -fsSL -o patches/B_liyafe240add.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe-additions.patch || echo "B_DLFAIL" >> /tmp/res.txt
+          curl -fsSL -o patches/C_to419.patch      https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs_patch_to_4.19.patch || echo "C_DLFAIL" >> /tmp/res.txt
+          curl -fsSL -o patches/D_tn210.patch      https://raw.githubusercontent.com/TheNoxS1d/susfs-kernel-4.19/susfs-2.1.0/kernel_patches/50_add_susfs_in_kernel-4.19.patch || echo "D_DLFAIL" >> /tmp/res.txt
+          { echo "### patches"; ls -l patches/; } >> /tmp/res.txt
 
-      - name: check each patch against vanilla tree
+      - name: check patches
         run: |
           set +e
-          for p in patches/A_liyafe240.patch patches/B_liyafe240add.patch patches/C_to419.patch patches/D_tn210.patch; do
-            echo "================= $p ================="
+          echo "### patch check results" >> /tmp/res.txt
+          for p in patches/*.patch; do
+            echo "===== $p" >> /tmp/res.txt
             rm -rf t; cp -a base t; cd t
-            git apply -p1 --check -v "../$p" > ../out.log 2>&1
-            rc=$?
-            echo "EXIT=$rc"
-            if [ $rc -eq 0 ]; then
-              echo "RESULT=CLEAN_APPLY_OK"
-            else
-              echo "RESULT=CONFLICT"
-              echo "--- failing hunks ---"
-              grep -E '^error: patch failed' ../out.log | sed 's/^error: patch failed: //' | sort -u
-              echo "--- failing count ---"
-              grep -cE '^error: patch failed' ../out.log
-            fi
+            git apply -p1 --check -v "../$p" > ../chk.log 2>&1
+            echo "EXIT=$?" >> ../res.txt
+            grep -E '^error: patch failed' ../chk.log | sed 's/^error: patch failed: /  FAILHUNK /' | sort -u >> ../res.txt
+            echo "  confl_hunks=$(grep -cE '^error: patch failed' ../chk.log)" >> ../res.txt
             cd ..
           done
-          echo "PROBE_DONE"
+          echo "PROBE_CHECK_DONE" >> /tmp/res.txt
 
-      - name: inspect hook target files
+      - name: inspect tree
         run: |
           set +e
           cd base
-          echo "=== hook 目标文件存在性 ==="
+          echo "### hook files" >> /tmp/res.txt
           for f in fs/namei.c fs/dcache.c fs/open.c fs/stat.c fs/exec.c fs/namespace.c fs/read_write.c fs/readdir.c fs/statfs.c fs/super.c fs/devpts/inode.c fs/notify/fdinfo.c kernel/sys.c kernel/reboot.c kernel/kallsyms.c security/selinux/avc.c fs/proc/cmdline.c fs/proc/base.c fs/proc/task_mmu.c fs/proc/fd.c fs/proc/proc_namespace.c mm/memory.c block/ioprio.c drivers/tty/pty.c drivers/input/input.c; do
-            [ -f "$f" ] && echo "OK   $f" || echo "MISS $f"
+            [ -f "$f" ] && echo "OK   $f" >> /tmp/res.txt || echo "MISS $f" >> /tmp/res.txt
           done
-          echo ""
-          echo "=== 是否已有 ksu hook 骨架 ==="
-          grep -n "ksu_handle_setresuid\|ksu_handle_sys_reboot\|ksu_input_hook" kernel/sys.c kernel/reboot.c drivers/input/input.c 2>/dev/null || echo "NO_KSU_HOOKS"
-          echo ""
-          echo "=== defconfig ==="
-          ls arch/arm64/configs/ | grep -i pipa
-          echo ""
-          echo "=== defconfig 里 MODVERSIONS / LOCALVERSION ==="
-          grep -E "MODVERSIONS|LOCALVERSION" arch/arm64/configs/pipa_user_defconfig 2>/dev/null || echo "none-in-defconfig"
+          echo "### existing ksu hooks" >> /tmp/res.txt
+          grep -n "ksu_handle_setresuid\|ksu_handle_sys_reboot\|ksu_input_hook" kernel/sys.c kernel/reboot.c drivers/input/input.c 2>/dev/null >> /tmp/res.txt || echo "NO_KSU_HOOKS" >> /tmp/res.txt
+          echo "### defconfigs" >> /tmp/res.txt
+          ls arch/arm64/configs/ | grep -i pipa >> /tmp/res.txt
+          echo "### defconfig MODVERSIONS/LOCALVERSION" >> /tmp/res.txt
+          grep -E "MODVERSIONS|LOCALVERSION" arch/arm64/configs/pipa_user_defconfig 2>/dev/null >> /tmp/res.txt || echo "none" >> /tmp/res.txt
+          echo "### done" >> /tmp/res.txt
+
+      - name: publish results to repo
+        if: always()
+        run: |
+          cp /tmp/res.txt probe-result.txt
+          git config user.email "ci@local"
+          git config user.name "ci"
+          git add probe-result.txt
+          git commit -m "probe: susfs patch compatibility result [skip ci]" || echo "nochange"
+          git push origin HEAD:main || echo "PUSH_FAIL"
