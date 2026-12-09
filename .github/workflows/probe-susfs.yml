@@ -7,7 +7,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: clone badnng pipa tree (4.19.157, 原厂树)
+      - name: clone badnng pipa tree (4.19.157 factory)
         run: |
           git clone --depth=1 -b pipa-t-oss https://github.com/badnng/xiaomi_pipa_kernel.git base
           cd base && echo "HEAD=$(git rev-parse --short HEAD)"
@@ -16,54 +16,49 @@ jobs:
       - name: fetch candidate patches
         run: |
           mkdir -p patches
-          curl -fsSL -o patches/A_liyafe240.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe.patch || echo "A_FAIL_DL"
-          curl -fsSL -o patches/B_liyafe240add.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe-additions.patch || echo "B_FAIL_DL"
-          curl -fsSL -o patches/C_to419.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs_patch_to_4.19.patch || echo "C_FAIL_DL"
-          curl -fsSL -o patches/D_tn210.patch https://raw.githubusercontent.com/TheNoxS1d/susfs-kernel-4.19/susfs-2.1.0/kernel_patches/50_add_susfs_in_kernel-4.19.patch || echo "D_FAIL_DL"
-          curl -fsSL -o patches/E_yanglove.py https://raw.githubusercontent.com/yanglove520/pipa-sukisu-nova/susfs-v2-exp/scripts/apply_susfs_v2_419.py || echo "E_FAIL_DL"
+          curl -fsSL -o patches/A_liyafe240.patch  https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe.patch  || echo "A_DLFAIL"
+          curl -fsSL -o patches/B_liyafe240add.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs-2.4.0-liyafe-additions.patch || echo "B_DLFAIL"
+          curl -fsSL -o patches/C_to419.patch      https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs_patch_to_4.19.patch || echo "C_DLFAIL"
+          curl -fsSL -o patches/D_tn210.patch      https://raw.githubusercontent.com/TheNoxS1d/susfs-kernel-4.19/susfs-2.1.0/kernel_patches/50_add_susfs_in_kernel-4.19.patch || echo "D_DLFAIL"
+          curl -fsSL -o patches/E_yanglove.py      https://raw.githubusercontent.com/yanglove520/pipa-sukisu-nova/susfs-v2-exp/scripts/apply_susfs_v2_419.py || echo "E_DLFAIL"
           ls -l patches/
 
-      - name: check each patch against vanilla badnng tree
+      - name: check each patch against vanilla tree
         run: |
-          for p in patches/*.patch; do
+          set +e
+          for p in patches/A_liyafe240.patch patches/B_liyafe240add.patch patches/C_to419.patch patches/D_tn210.patch; do
             echo "================= $p ================="
-            rm -rf t && cp -a base t && cd t && rm -rf .git && git init -q . && git add -A >/dev/null 2>&1 && git -c user.email=a@b -c user.name=a commit -qm x >/dev/null 2>&1
+            rm -rf t; cp -a base t; cd t
             git apply -p1 --check -v "../$p" > ../out.log 2>&1
             rc=$?
             echo "EXIT=$rc"
-            if [ $rc -ne 0 ]; then
-              echo "--- 失败的文件 ---"; grep -oE '(error: patch failed: [^ :]+)' ../out.log | sed 's/error: patch failed: //' | sort -u | head -30
+            if [ $rc -eq 0 ]; then
+              echo "RESULT=CLEAN_APPLY_OK"
             else
-              echo "CLEAN_APPLY_OK"
+              echo "RESULT=CONFLICT"
+              echo "--- failing hunks ---"
+              grep -E '^error: patch failed' ../out.log | sed 's/^error: patch failed: //' | sort -u
+              echo "--- failing count ---"
+              grep -cE '^error: patch failed' ../out.log
             fi
             cd ..
           done
+          echo "PROBE_DONE"
 
-      - name: try real apply of best candidates and report rej
+      - name: inspect hook target files
         run: |
-          for p in patches/A_liyafe240.patch patches/D_tn210.patch; do
-            echo "=============== real apply $p ==============="
-            rm -rf t && cp -a base t && cd t
-            git apply -p1 --whitespace=nowarn "../$p" 2>&1 | head -20 || true
-            echo "--- .rej 文件 ---"; find . -name '*.rej' | head -20
-            echo "--- susfs 产物 ---"
-            ls -l include/linux/susfs*.h fs/susfs.c 2>/dev/null || echo "NO_SUSFS_FILES"
-            grep -m2 -E 'SUSFS_VERSION|SUSFS_VARIANT' include/linux/susfs.h 2>/dev/null || echo "NO_VERSION"
-            cd ..
-          done
-
-      - name: inspect hook target files in badnng tree
-        run: |
+          set +e
           cd base
-          echo "=== 关键 hook 文件是否存在 ==="
-          for f in fs/namei.c fs/dcache.c fs/open.c fs/stat.c fs/exec.c fs/namespace.c fs/read_write.c fs/readdir.c fs/statfs.c kernel/sys.c kernel/reboot.c kernel/kallsyms.c security/selinux/avc.c fs/proc/cmdline.c fs/proc/task_mmu.c fs/proc/base.c mm/memory.c block/ioprio.c drivers/tty/pty.c fs/super.c fs/devpts/inode.c fs/notify/fdinfo.c drivers/input/input.c; do
-            [ -f "$f" ] && printf "OK   %s\n" "$f" || printf "MISS %s\n" "$f"
+          echo "=== hook 目标文件存在性 ==="
+          for f in fs/namei.c fs/dcache.c fs/open.c fs/stat.c fs/exec.c fs/namespace.c fs/read_write.c fs/readdir.c fs/statfs.c fs/super.c fs/devpts/inode.c fs/notify/fdinfo.c kernel/sys.c kernel/reboot.c kernel/kallsyms.c security/selinux/avc.c fs/proc/cmdline.c fs/proc/base.c fs/proc/task_mmu.c fs/proc/fd.c fs/proc/proc_namespace.c mm/memory.c block/ioprio.c drivers/tty/pty.c drivers/input/input.c; do
+            [ -f "$f" ] && echo "OK   $f" || echo "MISS $f"
           done
           echo ""
           echo "=== 是否已有 ksu hook 骨架 ==="
-          grep -n "ksu_handle_setresuid\|ksu_handle_sys_reboot\|ksu_input_hook" kernel/sys.c kernel/reboot.c drivers/input/input.c 2>/dev/null | head -10 || echo "NO_KSU_HOOKS"
+          grep -n "ksu_handle_setresuid\|ksu_handle_sys_reboot\|ksu_input_hook" kernel/sys.c kernel/reboot.c drivers/input/input.c 2>/dev/null || echo "NO_KSU_HOOKS"
           echo ""
-          echo "=== KALLSYMS 导出情况 ==="
-          grep -c "EXPORT_SYMBOL" kernel/kallsyms.c
-          echo "=== defconfig 名 ==="
+          echo "=== defconfig ==="
           ls arch/arm64/configs/ | grep -i pipa
+          echo ""
+          echo "=== defconfig 里 MODVERSIONS / LOCALVERSION ==="
+          grep -E "MODVERSIONS|LOCALVERSION" arch/arm64/configs/pipa_user_defconfig 2>/dev/null || echo "none-in-defconfig"
