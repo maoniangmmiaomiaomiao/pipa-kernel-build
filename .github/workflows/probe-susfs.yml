@@ -8,63 +8,76 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: clone liyafe tree and extract susfs 2.4.0
-        run: |
-          git clone --depth=1 -b android15-lineage22-mod https://github.com/liyafe1997/kernel_xiaomi_sm8250_mod.git lyf
-          {
-          echo "### liyafe susfs files"
-          ls -l lyf/fs/susfs.c lyf/include/linux/susfs.h lyf/include/linux/susfs_def.h 2>&1
-          echo "### liyafe susfs version (all defines)"
-          grep -rnE 'define SUSFS_VERSION|define SUSFS_VARIANT|SUSFS_MAX_LEN|SUSFS_VER' lyf/include/linux/susfs.h | head -20
-          echo "### liyafe fs/susfs.c EXPORT/entry count"
-          grep -cE '^SUSFS_FUNC|^void susfs_|^int susfs_' lyf/fs/susfs.c
-          echo "### susfs_patch_to_4.19.patch 的 diff 目标"
-          grep '^diff --git' mn_susfs_patch_to_4.19.patch 2>/dev/null | head -40
-          } > probe-result.txt 2>&1
-
-      - name: compare liyafe tree files against badnng
+      - name: setup
         run: |
           git clone --depth=1 -b pipa-t-oss https://github.com/badnng/xiaomi_pipa_kernel.git base
-          {
-          echo ""
-          echo "### size diff liyafe(4.19.325) vs badnng(4.19.157)"
-          for f in fs/namei.c fs/dcache.c fs/open.c fs/stat.c fs/statfs.c fs/exec.c fs/readdir.c fs/namespace.c fs/read_write.c fs/super.c fs/devpts/inode.c fs/notify/fdinfo.c fs/proc/cmdline.c fs/proc/base.c fs/proc/fd.c fs/proc_namespace.c fs/proc/task_mmu.c kernel/sys.c kernel/reboot.c kernel/kallsyms.c security/selinux/avc.c mm/memory.c block/ioprio.c drivers/tty/pty.c drivers/input/input.c fs/Makefile include/linux/sched.h include/linux/cred.h include/linux/fs.h include/linux/mount.h include/linux/proc_fs.h; do
-            a=$(wc -c < "lyf/$f" 2>/dev/null || echo NA)
-            b=$(wc -c < "base/$f" 2>/dev/null || echo NA)
-            echo "$f  liyafe=$a  badnng=$b"
-          done
-          } >> probe-result.txt
+          git clone --depth=1 -b android15-lineage22-mod https://github.com/liyafe1997/kernel_xiaomi_sm8250_mod.git lyf
+          mkdir -p patches
+          curl -fsSL -o patches/C.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/susfs_patch_to_4.19.patch
+          curl -fsSL -o patches/hook_reboot.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/ksu-reboot-hook.patch
+          curl -fsSL -o patches/hook_setresuid.patch https://raw.githubusercontent.com/Morenil/sukisu-nova-sm8250-ak3/main/susfs/ksu-setresuid-hook.patch
+          ls -l patches/
 
-      - name: try B and C patches as full SUSFS 2.4.0 delivery
+      - name: apply C.patch and dump exact reject content
+        run: |
+          set +e
+          rm -rf t; cp -a base t; cd t
+          patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < ../patches/C.patch > ../c.log 2>&1
+          echo "rc=$?" > ../probe-result.txt
+          {
+          echo "=== full patch output (tail 120) ==="
+          tail -120 ../c.log
+          echo ""
+          echo "=== .rej files ==="
+          find . -name '*.rej' | sort
+          echo ""
+          for r in $(find . -name '*.rej' | sort); do
+            echo "############### $r ###############"
+            cat "$r"
+            echo ""
+          done
+          echo "=== .orig files ==="
+          find . -name '*.orig' | sort
+          echo ""
+          echo "=== resulting susfs artifacts ==="
+          ls -l fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h 2>&1
+          grep -m2 -E 'SUSFS_VERSION|SUSFS_VARIANT' include/linux/susfs.h 2>&1
+          grep -n 'susfs' fs/Makefile
+          } >> ../probe-result.txt
+          cd ..
+
+      - name: apply hook patches
         run: |
           set +e
           echo "" >> probe-result.txt
-          echo "### what does susfs_patch_to_4.19.patch contain (head of each file diff)" >> probe-result.txt
-          python3 - <<'PY' >> probe-result.txt 2>&1
-          import re
-          txt=open('mn_susfs_patch_to_4.19.patch',encoding='utf8',errors='replace').read()
-          for m in re.finditer(r'^diff --git a/(\S+) b/\S+$', txt, re.M):
-              print("TARGET", m.group(1))
-          print("---new files---")
-          for m in re.finditer(r'^new file mode.*$', txt, re.M):
-              pass
-          print("has_new_file:", txt.count("new file mode"))
-          print("has_susfs_c:", "fs/susfs.c" in txt)
-          print("has_susfs_h:", "include/linux/susfs.h" in txt)
-          PY
+          echo "=== hook patches vs patched tree ===" >> probe-result.txt
+          cd t
+          for h in ../patches/hook_reboot.patch ../patches/hook_setresuid.patch; do
+            echo "----- $h" >> ../probe-result.txt
+            patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < "$h" >> ../probe-result.txt 2>&1
+            echo "rc=$?" >> ../probe-result.txt
+          done
+          echo "=== hooks present? ===" >> ../probe-result.txt
+          grep -n "ksu_handle_sys_reboot" kernel/reboot.c >> ../probe-result.txt 2>&1 || echo "MISS reboot hook" >> ../probe-result.txt
+          grep -n "ksu_handle_setresuid" kernel/sys.c >> ../probe-result.txt 2>&1 || echo "MISS setresuid hook" >> ../probe-result.txt
+          cd ..
+
+      - name: check fs/Makefile and defconfig keys
+        run: |
           echo "" >> probe-result.txt
-          echo "### A.patch new files" >> probe-result.txt
-          python3 - <<'PY' >> probe-result.txt 2>&1
-          txt=open('patches/A.patch',encoding='utf8',errors='replace').read()
-          print("new file mode count:", txt.count("new file mode"))
-          import re
-          for m in re.finditer(r'^diff --git a/(\S+) b/\S+$', txt, re.M):
-              print("A_TARGET", m.group(1))
-          PY
+          echo "=== patched fs/Makefile susfs line ===" >> probe-result.txt
+          grep -n "susfs" t/fs/Makefile >> probe-result.txt 2>&1
+          echo "=== Kconfig entries added ===" >> probe-result.txt
+          grep -rn "KSU_SUSFS" t/fs/Kconfig t/Kconfig 2>/dev/null | head -20 >> probe-result.txt
+          echo "=== liyafe susfs 2.4.0 vs patched (diff includes) ===" >> probe-result.txt
+          diff <(grep -oE '#define SUSFS_[A-Z_]+' t/include/linux/susfs.h | sort) <(grep -oE '#define SUSFS_[A-Z_]+' lyf/include/linux/susfs.h | sort) | head -40 >> probe-result.txt 2>&1
+          echo "=== susfs func count patched vs liyafe ===" >> probe-result.txt
+          echo "patched_c=$(grep -cE '^void susfs_|^int susfs_|^static.*susfs_' t/fs/susfs.c 2>/dev/null)" >> probe-result.txt
+          echo "liyafe_c=$(grep -cE '^void susfs_|^int susfs_|^static.*susfs_' lyf/fs/susfs.c 2>/dev/null)" >> probe-result.txt
 
       - name: publish
         if: always()
         run: |
-          git config user.email "ci@local"; git config user.name "ci"
-          git add probe-result.txt; git commit -m "probe4 [skip ci]" || echo nochange
+          git config user.email ci@local; git config user.name ci
+          git add probe-result.txt; git commit -m "probe5 rej detail [skip ci]" || echo nochange
           git push origin HEAD:main || echo PUSH_FAIL
