@@ -97,8 +97,8 @@ jobs:
           grep -c bypass_orig_flow fs/proc/fd.c || true
           echo "=== CC check ==="
           grep -n '^CC\s*=\|^REAL_CC' Makefile
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -s --eval='dummy:;@echo CC_IS=$(CC)' dummy
           aarch64-linux-gnu-gcc --version | head -1
+          python --version
 
       - name: Configure
         run: |
