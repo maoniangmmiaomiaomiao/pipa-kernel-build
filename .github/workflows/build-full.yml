@@ -1,0 +1,206 @@
+name: Build pipa 4.19 · Nova + SUSFS + 原厂 metis/migt/millet 全保留
+
+on:
+  workflow_dispatch:
+    inputs:
+      enable_susfs:
+        description: "Integrate SUSFS"
+        type: boolean
+        default: true
+      enable_millet:
+        description: "Restore factory metis/migt/millet drivers"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  KERNEL_REPO: https://github.com/badnng/xiaomi_pipa_kernel.git
+  KERNEL_BRANCH: pipa-t-oss
+  NOVA_REPO: https://github.com/SukiSU-Nova/SukiSU-Nova.git
+  NOVA_BRANCH: builtin
+  KVER_SUFFIX: "-perf-g240e1d0a5f52"
+  LOCALVERSION: ""
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 320
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+
+      - name: Install deps + Clang 10
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libncurses-dev \
+            gcc-aarch64-linux-gnu cpio wget xz-utils python3 python-is-python3 zip unzip zstd \
+            git curl gnupg lsb-release software-properties-common
+          # Clang 10 = 真机内核同版本编译器
+          wget -q https://apt.llvm.org/llvm-snapshot.gpg.key -O - | sudo apt-key add - 2>/dev/null || true
+          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-10 main" | sudo tee /etc/apt/sources.list.d/llvm10.list
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq clang-10 lld-10 llvm-10 || echo "CLANG10_INSTALL_FAILED"
+          clang-10 --version || echo "NO_CLANG10"
+          df -h /
+
+      - name: Clone kernel
+        run: |
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" k
+          cd k
+          echo "HEAD=$(git rev-parse --short=12 HEAD)"
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL|EXTRAVERSION)' Makefile | head -4
+          touch .scmversion
+          mkdir -p ../work
+
+      - name: Apply factory driver port (metis/migt/millet)
+        if: inputs.enable_millet
+        run: |
+          cd k
+          cp ../susfs/millet_port.patch ../work/
+          set +e
+          git apply --3way --whitespace=nowarn ../work/millet_port.patch 2>&1 | tee ../work/millet_apply.log
+          RC=${PIPESTATUS[0]}
+          echo "millet_patch_rc=$RC"
+          set -e
+          if [ "$RC" != "0" ]; then
+            echo "=== try patch -p1 --fuzz=3 fallback ==="
+            patch -p1 --forward --no-backup-if-mismatch --fuzz=3 < ../work/millet_port.patch 2>&1 | tee -a ../work/millet_apply.log
+          fi
+          echo "=== verify ported files ==="
+          ls -l drivers/mihw/*.c drivers/mihw/*.h include/linux/pkg_stat.h kernel/sched/migt_sched.c include/trace/events/migt_trace.h
+          grep -n "pkg;" include/linux/sched.h | head -3
+          grep -n "mihw" drivers/Kconfig drivers/Makefile
+          grep -n "migt_sched" kernel/sched/Makefile
+
+      - name: Clone SukiSU-Nova
+        run: |
+          git clone --depth=1 -b "$NOVA_BRANCH" "$NOVA_REPO" nova
+          cd nova && echo "NOVA_HEAD=$(git rev-parse --short=12 HEAD)"
+
+      - name: Wire Nova into kernel tree
+        run: |
+          cd k
+          ln -sfn "$GITHUB_WORKSPACE/nova/kernel" drivers/kernelsu
+          ls -l drivers/kernelsu/Kconfig || { echo "SYMLINK BROKEN"; exit 1; }
+          grep -q 'kernelsu' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          python3 ../susfs/wire_nova.py || echo "WIRE_NOVA_FAILED"
+
+      - name: Apply SUSFS patch
+        if: inputs.enable_susfs
+        run: |
+          cd k
+          set +e
+          patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < ../susfs/susfs_patch_to_4.19.patch > ../work/susfs_apply.log 2>&1
+          echo "susfs_patch_rc=$?"
+          set -e
+          find . -name '*.rej' -printf '%p\n' | sort
+          ls -l fs/susfs.c include/linux/susfs.h 2>/dev/null || echo "SUSFS_FILES_MISSING"
+          grep -m1 SUSFS_VERSION include/linux/susfs.h || true
+
+      - name: Run 4.19 compat fixer
+        run: |
+          cd k
+          python3 ../susfs/fix_419.py . || echo "FIX419_FAILED"
+
+      - name: Configure defconfig
+        run: |
+          cd k
+          D=arch/arm64/configs/pipa_user_defconfig
+          sed -i "s|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION=\"$KVER_SUFFIX\"|" "$D"
+          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
+          sed -i 's/-Werror=/-Wno-error=/g' Makefile
+          for opt in KSU KPROBES KALLSYMS KALLSYMS_ALL KPM; do
+            grep -q "^CONFIG_$opt=y" "$D" || echo "CONFIG_$opt=y" >> "$D"
+          done
+          if [ "${{ inputs.enable_millet }}" = "true" ]; then
+            for opt in MIHW MILLET XIAOMI_METIS MIGT MIGT_ENERGY_MODEL METIS_WALT PACKAGE_RUNTIME_INFO; do
+              grep -q "^CONFIG_$opt=y" "$D" || echo "CONFIG_$opt=y" >> "$D"
+            done
+          fi
+          if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+            for opt in KSU_SUSFS KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT \
+                       KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+                       KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP; do
+              grep -q "^CONFIG_$opt=y" "$D" || echo "CONFIG_$opt=y" >> "$D"
+            done
+          fi
+          tail -30 "$D"
+          if command -v clang-10 >/dev/null 2>&1; then
+            make O=out ARCH=arm64 CC=clang-10 LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 OBJCOPY=llvm-objcopy-10 OBJDUMP=llvm-objdump-10 STRIP=llvm-strip-10 CROSS_COMPILE=aarch64-linux-gnu- pipa_user_defconfig 2>&1 | tail -15
+          else
+            make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- pipa_user_defconfig 2>&1 | tail -15
+          fi
+          echo "=== resolved ==="
+          grep -E 'CONFIG_(KSU|MIHW|MILLET|XIAOMI_METIS|MIGT|PACKAGE_RUNTIME|LOCALVERSION|MODVERSIONS)' out/.config | head -40
+
+      - name: Build with Clang 10
+        id: build
+        continue-on-error: true
+        run: |
+          set +e
+          cd k
+          if command -v clang-10 >/dev/null 2>&1; then
+            make -j$(nproc) O=out ARCH=arm64 \
+              CC=clang-10 LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 \
+              OBJCOPY=llvm-objcopy-10 OBJDUMP=llvm-objdump-10 STRIP=llvm-strip-10 \
+              CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+              KCFLAGS='-Wno-error' > ../work/build.log 2>&1
+          else
+            make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- \
+              KCFLAGS='-Wno-error' > ../work/build.log 2>&1
+          fi
+          RC=$?
+          echo "MAKE_EXIT=$RC" | tee -a ../work/build.log
+          echo "=== ERRORS ==="
+          grep -nE 'error:|fatal error|undefined reference|No rule to make' ../work/build.log | tail -60
+          echo "=== TAIL ==="
+          tail -40 ../work/build.log
+          ls -l out/arch/arm64/boot/Image* 2>/dev/null
+
+      - name: Save diagnostics
+        if: always()
+        run: |
+          {
+            echo "# run ${{ github.run_id }}"
+            echo; echo "## millet apply log"
+            echo '```text'; tail -60 work/millet_apply.log 2>/dev/null; echo '```'
+            echo; echo "## errors"
+            echo '```text'; grep -nE 'error:|fatal error|undefined reference|MAKE_EXIT' work/build.log 2>/dev/null | tail -200; echo '```'
+            echo; echo "## tail"
+            echo '```text'; tail -200 work/build.log 2>/dev/null; echo '```'
+          } > diagnostics.md
+          git config user.name ci; git config user.email ci@local
+          git checkout -B build-diag
+          git add -f diagnostics.md
+          git commit -m "diag ${{ github.run_id }}" || echo nochange
+          git push -f origin HEAD:build-diag || echo PUSH_FAIL
+
+      - name: Package AnyKernel3
+        if: always()
+        run: |
+          grep -q 'MAKE_EXIT=0' work/build.log || { echo "build failed"; exit 0; }
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3
+          rm -rf ak3/.git ak3/.github ak3/Image ak3/Image.gz ak3/Image.gz-dtb ak3/dtb ak3/dtbs ak3/ramdisk.cpio.gz ak3/zImage
+          cp k/out/arch/arm64/boot/Image ak3/Image
+          cp susfs/anykernel.sh ak3/anykernel.sh
+          (cd ak3 && zip -r9 ../pipa-419-full-ak3.zip . > /dev/null)
+          ls -lh pipa-419-full-ak3.zip
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipa-419-full
+          path: |
+            k/out/arch/arm64/boot/Image
+            k/out/arch/arm64/boot/Image.gz
+            k/out/.config
+            pipa-419-full-ak3.zip
+            diagnostics.md
+          if-no-files-found: warn
