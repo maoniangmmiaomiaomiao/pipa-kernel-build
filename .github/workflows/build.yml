@@ -33,7 +33,7 @@ jobs:
                       /usr/share/swift /usr/local/share/chromium /usr/lib/chromium*
           df -h /
 
-      - name: Install deps + proton-clang
+      - name: Install deps + Android NDK r21e (clang 10.0.7, matches factory)
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libncurses-dev \
@@ -41,33 +41,23 @@ jobs:
             cpio wget xz-utils python3 python-is-python3 zip unzip zstd \
             git curl gnupg lsb-release software-properties-common device-tree-compiler
 
-          TC="$HOME/tc"
-          mkdir -p "$TC" && cd "$TC"
-          echo "=== fetch proton-clang 20210522 ==="
+          cd "$HOME"
+          echo "=== fetch Android NDK r21e (clang 10.0.7) ==="
           for U in \
-            "https://github.com/kdrag0n/proton-clang/archive/refs/tags/20210522.tar.gz" \
-            "https://codeload.github.com/kdrag0n/proton-clang/tar.gz/refs/tags/20210522" ; do
-            if wget -q --tries=3 --timeout=60 -O pc.tar.gz "$U"; then
+            "https://dl.google.com/android/repository/android-ndk-r21e-linux-x86_64.zip" \
+            "https://mirrors.cloud.tencent.com/AndroidSDK/android-ndk-r21e-linux-x86_64.zip" ; do
+            if wget -q --tries=2 --timeout=120 -O ndk.zip "$U"; then
               echo "downloaded from $U"; break
             fi
           done
-          tar xf pc.tar.gz
-          DIR=$(ls -d proton-clang-*/ | head -1)
-          DIR="${DIR%/}"
-          echo "extracted dir: $DIR"
-          if [ "$DIR" != "proton-clang-20210522" ]; then
-            mv "$DIR" proton-clang-20210522
-          fi
-          test -x proton-clang-20210522/bin/clang || { echo "NO_CLANG_BIN"; ls -la proton-clang-20210522; exit 1; }
-          export PATH="$TC/proton-clang-20210522/bin:$PATH"
-          echo "$TC/proton-clang-20210522/bin" >> "$GITHUB_PATH"
-
-          echo "=== toolchain probe ==="
-          clang --version | head -2
-          ld.lld --version | head -1
-          which clang aarch64-linux-gnu-gcc
-          ls "$TC/proton-clang-20210522/bin" | head -12
-          df -h /
+          ls -lh ndk.zip
+          unzip -q ndk.zip
+          NDK="$HOME/android-ndk-r21e"
+          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          test -x "$TC/clang" || { echo "NDK_CLANG_MISSING"; ls "$NDK"; exit 1; }
+          "$TC/clang" --version | head -2
+          echo "$TC" >> "$GITHUB_PATH"
+          echo "TC=$TC" >> "$GITHUB_ENV"
 
       - name: Clone kernel
         run: |
@@ -163,14 +153,14 @@ jobs:
             grep -q "^CONFIG_$o=y" "$D" || echo "CONFIG_$o=y" >> "$D"
           done
 
-          export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
-          make O=out ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+          export PATH="$TC:$PATH"
+          make O=out ARCH=arm64 CC="$TC/clang" LD="$TC/ld.lld" AR=llvm-ar NM=llvm-nm \
                OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
                CROSS_COMPILE=aarch64-linux-gnu- pipa_factory_defconfig 2>&1 | tail -10
           make O=out ARCH=arm64 olddefconfig 2>&1 | tail -5
 
           echo "=== 预生成 auto.conf（避免远端 ccache 缺失引发 syncconfig 崩溃）==="
-          make O=out ARCH=arm64 CC=clang LD=ld.lld \
+          make O=out ARCH=arm64 CC="$TC/clang" LD="$TC/ld.lld" \
                CROSS_COMPILE=aarch64-linux-gnu- prepare 2>&1 | tail -8 || true
 
           echo "=== config diff vs factory ==="
@@ -184,8 +174,8 @@ jobs:
       - name: Build kernel
         run: |
           cd k
-          export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
-          CCWRAP="$(command -v clang)"
+          export PATH="$TC:$PATH"
+          CCWRAP="$TC/clang"
           test -x "$CCWRAP" || { echo "CLANG_NOT_FOUND"; exit 1; }
           echo "using CC=$CCWRAP"
           "$CCWRAP" --version | head -1
