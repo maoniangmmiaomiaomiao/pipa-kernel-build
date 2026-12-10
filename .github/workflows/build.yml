@@ -38,7 +38,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libncurses-dev \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
-            cpio wget xz-utils python3 python-is-python3 zip unzip zstd \
+            cpio wget xz-utils python3 python-is-python3 zip unzip zstd ccache \
             git curl gnupg lsb-release software-properties-common device-tree-compiler
           wget -q https://apt.llvm.org/llvm-snapshot.gpg.key -O - | sudo apt-key add - 2>/dev/null || true
           echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-10 main" | sudo tee /etc/apt/sources.list.d/llvm10.list
@@ -46,6 +46,13 @@ jobs:
           sudo apt-get install -y -qq clang-10 lld-10 llvm-10 || echo "CLANG10_INSTALL_FAILED"
           clang-10 --version || echo "NO_CLANG10"
           df -h /
+
+      - name: Prepare ccache
+        run: |
+          sudo mkdir -p /usr/lib/ccache
+          ccache --version | head -1
+          ccache -M 2G
+          ccache -z
 
       - uses: actions/cache@v4
         with:
@@ -154,6 +161,10 @@ jobs:
                CROSS_COMPILE=aarch64-linux-gnu- pipa_factory_defconfig 2>&1 | tail -10
           make O=out ARCH=arm64 olddefconfig 2>&1 | tail -5
 
+          echo "=== 预生成 auto.conf（避免远端 ccache 缺失引发 syncconfig 崩溃）==="
+          make O=out ARCH=arm64 CC=clang-10 LD=ld.lld-10 \
+               CROSS_COMPILE=aarch64-linux-gnu- prepare 2>&1 | tail -8 || true
+
           echo "=== 关键项核对 ==="
           grep -E "^CONFIG_(LOCALVERSION|KSU|KSU_SUSFS|KPM|MIHW|MILLET|XIAOMI_METIS|MIGT|PACKAGE_RUNTIME|MODVERSIONS|SND)=" out/.config
           echo "--- SUSFS sub ---"
@@ -164,9 +175,16 @@ jobs:
           cd k
           export PATH="/usr/lib/llvm-10/bin:$PATH"
           export CCACHE_DIR="$HOME/.ccache"
+          if command -v ccache >/dev/null 2>&1; then
+            CCWRAP="ccache clang-10"
+            echo "ccache: enabled"
+          else
+            CCWRAP="clang-10"
+            echo "ccache: MISSING, building without it"
+          fi
           set +e
           make -j$(nproc) O=out ARCH=arm64 \
-            CC="ccache clang-10" LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 \
+            CC="$CCWRAP" LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 \
             OBJCOPY=llvm-objcopy-10 OBJDUMP=llvm-objdump-10 STRIP=llvm-strip-10 \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS='-Wno-error' > ../build.log 2>&1
