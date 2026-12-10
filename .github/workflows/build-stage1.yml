@@ -74,6 +74,9 @@ jobs:
           grep -q 'kernelsu' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/source "drivers\/energy_model\/Kconfig"/a\\nsource "drivers/kernelsu/Kconfig"' drivers/Kconfig
           grep -n "kernelsu" drivers/Kconfig drivers/Makefile
+          echo "=== 4.19 compat: drop linux/static_call.h (5.10+ only, unused) ==="
+          sed -i 's|^#include <linux/static_call.h>|/* #include <linux/static_call.h> - 5.10+ only, unused on 4.19 */|' drivers/kernelsu/kernel_includes.h
+          grep -n "static_call" drivers/kernelsu/kernel_includes.h || echo "OK_REMOVED"
 
       - name: install factory config + enable new features
         run: |
