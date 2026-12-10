@@ -58,25 +58,26 @@ jobs:
           touch .scmversion
           mkdir -p ../work
 
-      - name: Apply factory driver port (metis/migt/millet)
+      - name: Apply stage1 port (real glk/pkg/migt_sched/core.c fix)
         if: inputs.enable_millet
         run: |
           cd k
-          cp ../susfs/millet_port.patch ../work/
+          cp ../susfs/stage1.patch ../work/stage1.patch
           set +e
-          git apply --3way --whitespace=nowarn ../work/millet_port.patch 2>&1 | tee ../work/millet_apply.log
+          git apply --3way --whitespace=nowarn ../work/stage1.patch 2>&1 | tee ../work/stage1_apply.log
           RC=${PIPESTATUS[0]}
           echo "millet_patch_rc=$RC"
           set -e
           if [ "$RC" != "0" ]; then
             echo "=== try patch -p1 --fuzz=3 fallback ==="
-            patch -p1 --forward --no-backup-if-mismatch --fuzz=3 < ../work/millet_port.patch 2>&1 | tee -a ../work/millet_apply.log
+            patch -p1 --forward --no-backup-if-mismatch --fuzz=3 < ../work/stage1.patch 2>&1 | tee -a ../work/stage1_apply.log
           fi
           echo "=== verify ported files ==="
           ls -l drivers/mihw/*.c drivers/mihw/*.h include/linux/pkg_stat.h kernel/sched/migt_sched.c include/trace/events/migt_trace.h
           grep -n "pkg;" include/linux/sched.h | head -3
           grep -n "mihw" drivers/Kconfig drivers/Makefile
           grep -n "migt_sched" kernel/sched/Makefile
+grep -n "^bool is_top_app\|^void set_inherit_top_app" kernel/sched/core.c
 
       - name: Clone SukiSU-Nova
         run: |
@@ -169,7 +170,7 @@ jobs:
           {
             echo "# run ${{ github.run_id }}"
             echo; echo "## millet apply log"
-            echo '```text'; tail -60 work/millet_apply.log 2>/dev/null; echo '```'
+            echo '```text'; tail -60 work/stage1_apply.log 2>/dev/null; echo '```'
             echo; echo "## errors"
             echo '```text'; grep -nE 'error:|fatal error|undefined reference|MAKE_EXIT' work/build.log 2>/dev/null | tail -200; echo '```'
             echo; echo "## tail"
