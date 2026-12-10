@@ -7,6 +7,10 @@ on:
         description: "Force full rebuild (ignore ccache)"
         type: boolean
         default: false
+      baseline:
+        description: "PRISTINE baseline: skip stage1/Nova/SUSFS, only factory config"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -67,6 +71,7 @@ jobs:
           grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
 
       - name: Apply stage1 port (metis/migt/mihw/millet/glk/pkg_stat)
+        if: ${{ !inputs.baseline }}
         run: |
           cd k
           set +e
@@ -86,6 +91,7 @@ jobs:
           grep -n "extern int in_long_press" arch/arm64/kernel/smp.c
 
       - name: Clone SukiSU-Nova
+        if: ${{ !inputs.baseline }}
         run: |
           for i in 1 2 3; do
             rm -rf nova
@@ -97,6 +103,7 @@ jobs:
           cd nova && echo "NOVA_HEAD=$(git rev-parse HEAD)"
 
       - name: Wire Nova into kernel tree
+        if: ${{ !inputs.baseline }}
         run: |
           cd k
           ln -sfn "$GITHUB_WORKSPACE/nova/kernel" drivers/kernelsu
@@ -106,6 +113,7 @@ jobs:
           grep -n "static_call" drivers/kernelsu/kernel_includes.h || echo "OK_NO_STATIC_CALL"
 
       - name: KSU 4.19 compatibility patches
+        if: ${{ !inputs.baseline }}
         run: |
           cd k
           python3 ../susfs/patch_ksu_419.py
@@ -113,6 +121,7 @@ jobs:
           grep -n "ksu_strncpy_from_user_nofault" drivers/kernelsu/sulog/event.c | head -2 || true
 
       - name: Apply SUSFS patch
+        if: ${{ !inputs.baseline }}
         run: |
           cd k
           set +e
@@ -131,6 +140,7 @@ jobs:
           grep -n "susfs" fs/Makefile
 
       - name: Run 4.19 compat fixer
+        if: ${{ !inputs.baseline }}
         run: |
           cd k
           python3 ../susfs/fix_419.py . || echo "FIX419_NONFATAL"
@@ -144,6 +154,9 @@ jobs:
           sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
           sed -i 's/-Werror=/-Wno-error=/g' Makefile
 
+          if [ "${{ inputs.baseline }}" = "true" ]; then
+            echo "=== BASELINE MODE: 只装原厂 config，不加任何 root 特性 ==="
+          else
           for o in KSU KSU_SUSFS KPM KPROBES KRETPROBES; do
             grep -q "^CONFIG_$o=y" "$D" || echo "CONFIG_$o=y" >> "$D"
           done
@@ -152,6 +165,7 @@ jobs:
                    KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP; do
             grep -q "^CONFIG_$o=y" "$D" || echo "CONFIG_$o=y" >> "$D"
           done
+          fi
 
           export PATH="$TC:$PATH"
           make O=out ARCH=arm64 CC="$TC/clang" LD="$TC/ld.lld" AR=llvm-ar NM=llvm-nm \
