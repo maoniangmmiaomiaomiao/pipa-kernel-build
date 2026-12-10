@@ -1,14 +1,12 @@
 === stage1 result ===
-Thu Dec 10 12:58:12 UTC 2026
+Thu Dec 10 13:17:19 UTC 2026
 
 ### vermagic
 NO_IMAGE_BUILT
 
 --- apply log tail ---
-2299:../drivers/kernelsu/extension/kpm/kpm.c:182:68: error: too few arguments provided to function-like macro invocation
-2306:../drivers/kernelsu/extension/kpm/kpm.c:182:10: error: use of undeclared identifier 'access_ok'
-2310:../drivers/kernelsu/sulog/event.c:143:13: error: implicit declaration of function 'strncpy_from_user_nofault' [-Werror,-Wimplicit-function-declaration]
-2325:make[3]: *** [../scripts/Makefile.build:339: drivers/kernelsu/ksu_main.o] Error 1
-2326:make[2]: *** [../scripts/Makefile.build:642: drivers/kernelsu] Error 2
-2327:make[1]: *** [/home/runner/work/pipa-kernel-build/pipa-kernel-build/k/Makefile:1216: drivers] Error 2
-2823:make: *** [Makefile:146: sub-make] Error 2
+2302:../drivers/kernelsu/sulog/event.c:8:20: error: static declaration of 'ksu_strncpy_from_user_nofault' follows non-static declaration
+2316:make[3]: *** [../scripts/Makefile.build:339: drivers/kernelsu/ksu_main.o] Error 1
+2317:make[2]: *** [../scripts/Makefile.build:642: drivers/kernelsu] Error 2
+2318:make[1]: *** [/home/runner/work/pipa-kernel-build/pipa-kernel-build/k/Makefile:1216: drivers] Error 2
+2816:make: *** [Makefile:146: sub-make] Error 2
