@@ -106,10 +106,15 @@ jobs:
           make $MAKE_ARGS pipa_factory_defconfig 2>&1 | tail -10
           ./scripts/config --file out/.config \
             -e MIHW -e MILLET -e MIGT -e MIGT_ENERGY_MODEL -e XIAOMI_METIS -e METIS_WALT -e PACKAGE_RUNTIME_INFO \
-            -e KSU -e KSU_SUSFS -e KPM -e KPROBES -e KRETPROBES
+            -e KSU -e KSU_SUSFS -e KPM -e KPROBES -e KRETPROBES \
+            -e KSU_SUSFS_SUS_PATH -e KSU_SUSFS_SUS_MOUNT -e KSU_SUSFS_SUS_KSTAT \
+            -e KSU_SUSFS_SPOOF_UNAME -e KSU_SUSFS_ENABLE_LOG -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -e KSU_SUSFS_OPEN_REDIRECT -e KSU_SUSFS_SUS_MAP
           make $MAKE_ARGS olddefconfig 2>&1 | tail -10
           echo "=== 关键项核对 ==="
           grep -E "^CONFIG_(MIHW|MILLET|MIGT|XIAOMI_METIS|METIS_WALT|PACKAGE_RUNTIME_INFO|KSU|KSU_SUSFS|KPM|LOCALVERSION)=" out/.config
+          echo "--- SUSFS sub-features ---"
+          grep -E "^CONFIG_KSU_SUSFS_[A-Z_]+=y" out/.config
           grep -E "^CONFIG_LOCALVERSION_AUTO" out/.config || echo "AUTO off"
 
       - name: build
