@@ -52,8 +52,13 @@ jobs:
             fi
           done
           tar xf pc.tar.gz
-          DIR=$(ls -d proton-clang-* | head -1)
-          mv "$DIR" proton-clang-20210522
+          DIR=$(ls -d proton-clang-*/ | head -1)
+          DIR="${DIR%/}"
+          echo "extracted dir: $DIR"
+          if [ "$DIR" != "proton-clang-20210522" ]; then
+            mv "$DIR" proton-clang-20210522
+          fi
+          test -x proton-clang-20210522/bin/clang || { echo "NO_CLANG_BIN"; ls -la proton-clang-20210522; exit 1; }
           export PATH="$TC/proton-clang-20210522/bin:$PATH"
           echo "$TC/proton-clang-20210522/bin" >> "$GITHUB_PATH"
 
