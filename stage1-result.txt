@@ -1,16 +1,16 @@
 === stage1 result ===
-Thu Dec 10 12:29:06 UTC 2026
+Thu Dec 10 12:38:40 UTC 2026
 
 ### vermagic
 NO_IMAGE_BUILT
 
 --- apply log tail ---
-848:../fs/proc/task_mmu.c:376:7: error: implicit declaration of function 'SUSFS_IS_INODE_OPEN_REDIRECT' [-Werror,-Wimplicit-function-declaration]
-851:../fs/proc/task_mmu.c:396:7: error: implicit declaration of function 'SUSFS_IS_INODE_SUS_MAP' [-Werror,-Wimplicit-function-declaration]
-854:../fs/proc/task_mmu.c:888:7: error: implicit declaration of function 'SUSFS_IS_INODE_SUS_MAP' [-Werror,-Wimplicit-function-declaration]
-857:../fs/proc/task_mmu.c:953:23: error: implicit declaration of function 'SUSFS_IS_INODE_SUS_MAP' [-Werror,-Wimplicit-function-declaration]
-860:../fs/proc/task_mmu.c:1676:30: error: implicit declaration of function 'SUSFS_IS_INODE_SUS_MAP' [-Werror,-Wimplicit-function-declaration]
-864:make[3]: *** [../scripts/Makefile.build:338: fs/proc/task_mmu.o] Error 1
-865:make[2]: *** [../scripts/Makefile.build:642: fs/proc] Error 2
-866:make[1]: *** [/home/runner/work/pipa-kernel-build/pipa-kernel-build/k/Makefile:1216: fs] Error 2
-893:make: *** [Makefile:146: sub-make] Error 2
+819:../fs/proc/task_mmu.c:376:7: error: implicit declaration of function 'SUSFS_IS_INODE_OPEN_REDIRECT' [-Werror,-Wimplicit-function-declaration]
+822:../fs/proc/task_mmu.c:396:7: error: implicit declaration of function 'SUSFS_IS_INODE_SUS_MAP' [-Werror,-Wimplicit-function-declaration]
+826:../fs/proc/task_mmu.c:888:7: error: implicit declaration of function 'SUSFS_IS_INODE_SUS_MAP' [-Werror,-Wimplicit-function-declaration]
+829:../fs/proc/task_mmu.c:953:23: error: implicit declaration of function 'SUSFS_IS_INODE_SUS_MAP' [-Werror,-Wimplicit-function-declaration]
+832:../fs/proc/task_mmu.c:1676:30: error: implicit declaration of function 'SUSFS_IS_INODE_SUS_MAP' [-Werror,-Wimplicit-function-declaration]
+836:make[3]: *** [../scripts/Makefile.build:338: fs/proc/task_mmu.o] Error 1
+837:make[2]: *** [../scripts/Makefile.build:642: fs/proc] Error 2
+848:make[1]: *** [/home/runner/work/pipa-kernel-build/pipa-kernel-build/k/Makefile:1216: fs] Error 2
+894:make: *** [Makefile:146: sub-make] Error 2
