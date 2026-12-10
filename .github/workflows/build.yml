@@ -173,6 +173,9 @@ jobs:
           make O=out ARCH=arm64 CC=clang LD=ld.lld \
                CROSS_COMPILE=aarch64-linux-gnu- prepare 2>&1 | tail -8 || true
 
+          echo "=== config diff vs factory ==="
+          python3 ../susfs/diff_config.py out/.config ../factory_config.txt
+
           echo "=== 关键项核对 ==="
           grep -E "^CONFIG_(LOCALVERSION|KSU|KSU_SUSFS|KPM|MIHW|MILLET|XIAOMI_METIS|MIGT|PACKAGE_RUNTIME|MODVERSIONS|SND)=" out/.config
           echo "--- SUSFS sub ---"
