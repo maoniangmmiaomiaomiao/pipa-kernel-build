@@ -1,17 +1,5 @@
-=== build 48605627336 · Thu Dec 10 17:37:57 UTC 2026 ===
+=== build 48606863032 · Thu Dec 10 17:44:04 UTC 2026 ===
 
-##### 1. VERMAGIC #####
-NO_IMAGE
-
-##### 2. Xiaomi private symbols #####
-
-##### 3. KSU / SUSFS / KPM #####
-
-##### 4. CRC 对比（1105 个内核导出符号 vs 原厂 43 模块）#####
-NO_MODULE_SYMVERS
-
-##### 5. 内核尺寸 #####
-NO_IMAGE
+no verify.txt
 
 ### build errors
-26:BUILD_RC=2
