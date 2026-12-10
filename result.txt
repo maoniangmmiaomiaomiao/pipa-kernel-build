@@ -1,12 +1,12 @@
-=== build Thu Dec 10 23:12:33 UTC 2026 ===
+=== build Thu Dec 10 23:47:05 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 53264080 Dec 10 23:12 out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 53264080 Dec 10 23:47 out/arch/arm64/boot/Image
 out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-banner: 4.19.157-perf-g240e1d0a5f52+ (runner@runnervm986ps) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP P
-vermagic: 4.19.157-perf-g240e1d0a5f52+ SMP preempt mod_unload modversions aarch64
+banner: 4.19.157 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Thu Dec 10 23
+vermagic: 4.19.157 SMP preempt mod_unload modversions aarch64
 has_modversions: True
 size: 53264080
 
@@ -36,7 +36,7 @@ size: 53264080
 SYMBOLS_INCOMPLETE
 
 ##### 4. dtb #####
--rw-r--r-- 1 runner runner 1633501 Dec 10 23:12 out/arch/arm64/boot/dtb
+-rw-r--r-- 1 runner runner 1633501 Dec 10 23:47 out/arch/arm64/boot/dtb
 
 ##### 5. 是否残留 .ko 依赖 #####
 built-in 驱动数（=y）: 1902
