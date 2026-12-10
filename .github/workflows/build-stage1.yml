@@ -90,6 +90,10 @@ jobs:
             echo "=== fallback patch -p1 --fuzz=2 ==="
             patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < ../susfs/susfs_patch_to_4.19.patch 2>&1 | tee -a ../susfs_apply.log
           fi
+          echo "=== fix task_mmu.c include (hunk fails on pipa tree) ==="
+          python3 ../susfs/fix_task_mmu.py
+          grep -n "susfs_def.h" fs/proc/task_mmu.c || echo "STILL_MISSING"
+          rm -f fs/proc/task_mmu.c.rej
           echo "=== verify susfs files ==="
           ls -l fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
           grep -m1 SUSFS_VERSION include/linux/susfs.h || true
