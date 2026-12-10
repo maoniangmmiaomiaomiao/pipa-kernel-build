@@ -185,7 +185,7 @@ jobs:
           echo "=== 关键项核对 ==="
           grep -E "^CONFIG_(LOCALVERSION|KSU|KSU_SUSFS|KPM|MIHW|MILLET|XIAOMI_METIS|MIGT|PACKAGE_RUNTIME|MODVERSIONS|SND)=" out/.config
           echo "--- SUSFS sub ---"
-          grep -cE "^CONFIG_KSU_SUSFS_[A-Z_]+=y" out/.config
+          grep -cE "^CONFIG_KSU_SUSFS_[A-Z_]+=y" out/.config || true
 
       - name: Build kernel
         run: |
