@@ -114,7 +114,7 @@ jobs:
           sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf-g240e1d0a5f52"/' arch/arm64/configs/pipa_factory_defconfig
           sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' arch/arm64/configs/pipa_factory_defconfig
           export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
-          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC_COMPAT=arm-linux-gnueabi-gcc LD_COMPAT=arm-linux-gnueabi-ld"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC_COMPAT=arm-linux-gnueabi-gcc LD_COMPAT=arm-linux-gnueabi-ld LOCALVERSION="
           make $MAKE_ARGS pipa_factory_defconfig 2>&1 | tail -10
           ./scripts/config --file out/.config \
             -e MIHW -e MILLET -e MIGT -e MIGT_ENERGY_MODEL -e XIAOMI_METIS -e METIS_WALT -e PACKAGE_RUNTIME_INFO \
@@ -133,7 +133,7 @@ jobs:
         run: |
           cd k
           export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
-          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC_COMPAT=arm-linux-gnueabi-gcc LD_COMPAT=arm-linux-gnueabi-ld"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC_COMPAT=arm-linux-gnueabi-gcc LD_COMPAT=arm-linux-gnueabi-ld LOCALVERSION="
           set +e
           make $MAKE_ARGS -j$(nproc) > ../build_full.log 2>&1
           echo "BUILD_RC=$?"
@@ -158,9 +158,18 @@ jobs:
             echo "### pkg_stat symbols"
             strings -a out/arch/arm64/boot/Image | grep -oE "(update_pkg_load|init_package_runtime|init_task_runtime|package_runtime)" | sort -u
             echo "### glk symbols"
-            strings -a out/arch/arm64/boot/Image | grep -oE "(game_load_update|glk_maxfreq_break|glk_freq_limit_walt)" | sort -u
+            grep -E " (game_load_update|glk_maxfreq_break|glk_force_maxfreq_break|game_load_reset)" out/System.map 2>/dev/null | head -6
             echo "### migt"
-            strings -a out/arch/arm64/boot/Image | grep -oE "(migt_enable|migt_monitor_init|migt_hook)" | sort -u
+            grep -E " (migt_enable|migt_monitor_init|migt_hook)" out/System.map 2>/dev/null | head -6
+            echo "### KSU symbols"
+            grep -E " (ksu_handle_|ksud_|susfs_init|kpm_init)" out/System.map 2>/dev/null | head -8
+            echo "### vermagic strict check"
+            if strings -a out/arch/arm64/boot/Image | grep -qE "^4\.19\.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64$"; then
+              echo "VERMAGIC_EXACT_MATCH_OK"
+            else
+              echo "VERMAGIC_MISMATCH_FAIL"
+              strings -a out/arch/arm64/boot/Image | grep -E "^4\.19\.157" | head -3
+            fi
             echo "### kernel size"
             ls -l out/arch/arm64/boot/Image
           else
@@ -172,7 +181,9 @@ jobs:
       - name: publish
         if: always()
         run: |
-          { echo "=== stage1 result ==="; date -u; echo; cat k/verify.txt 2>/dev/null; echo; echo "--- apply log tail ---"; grep -nE 'error:|Error [0-9]|fatal error|undefined reference' build_full.log 2>/dev/null | head -80; } > stage1-result.txt
+          { echo "=== stage1 result ==="; date -u; echo; cat k/verify.txt 2>/dev/null; echo; echo "### vermagic raw"; strings -a k/out/arch/arm64/boot/Image | grep -E '^4\.19\.157' | head -3
+echo "### suspect symbols"; grep -E ' (migt_enable|migt_monitor_init|glk_maxfreq_break|update_pkg_load)' k/out/System.map 2>/dev/null | head -8
+echo "--- apply log tail ---"; grep -nE 'error:|Error [0-9]|fatal error|undefined reference' build_full.log 2>/dev/null | head -80; } > stage1-result.txt
           git config user.name "actions"; git config user.email "actions@github.com"
           git add stage1-result.txt; git commit -m "stage1 result [skip ci]" || echo nochange
           git push || echo pushfail
