@@ -181,8 +181,9 @@ jobs:
       - name: Build kernel
         run: |
           cd k
-          export PATH="/usr/lib/llvm-10/bin:$PATH"
-          CCWRAP="$(command -v clang-10 || echo /usr/lib/llvm-10/bin/clang-10)"
+          export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
+          CCWRAP="$(command -v clang)"
+          test -x "$CCWRAP" || { echo "CLANG_NOT_FOUND"; exit 1; }
           echo "using CC=$CCWRAP"
           "$CCWRAP" --version | head -1
           set +e
