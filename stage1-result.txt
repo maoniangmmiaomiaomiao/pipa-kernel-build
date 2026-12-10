@@ -1,9 +1,9 @@
 === stage1 result ===
-Thu Dec 10 13:58:36 UTC 2026
+Thu Dec 10 14:27:39 UTC 2026
 
 ### vermagic
-4.19.157-perf-g240e1d0a5f52+ SMP preempt mod_unload modversions aarch64
-4.19.157-perf-g240e1d0a5f52+
+4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
+4.19.157-perf-g240e1d0a5f52
 --- expect: 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64 ---
 ### metis symbols
 metis_viptask
@@ -13,9 +13,37 @@ init_task_runtime
 package_runtime
 update_pkg_load
 ### glk symbols
-glk_freq_limit_walt
+ffffff8008140ecc T game_load_update
+ffffff8008141250 T glk_force_maxfreq_break
+ffffff8008141260 T glk_maxfreq_break
+ffffff80081418a8 T game_load_reset
 ### migt
+ffffff8008144e7c T migt_monitor_init
+ffffff8008e99730 T migt_hook
+ffffff8008e99a6c T migt_enable
+ffffff800b05feec b migt_hook.old_migt_thresh
+ffffff800b05ff0c b migt_enabled
+### KSU symbols
+ffffff80082fe794 T susfs_init
+ffffff8008e89e74 T ksu_handle_sys_reboot
+ffffff8008e8b474 T ksu_handle_umount
+ffffff8008e8b5e4 T ksu_handle_execveat_init
+ffffff8008e8bb94 T ksu_handle_execveat_sucompat
+ffffff8008e8bf44 T ksu_handle_post_execveat_sucompat
+ffffff8008e8bf68 T ksu_handle_execveat
+ffffff8008e8bfc4 T ksu_handle_execveat_ksud
+### vermagic strict check
+VERMAGIC_EXACT_MATCH_OK
 ### kernel size
--rw-r--r-- 1 runner runner 44414992 Dec 10 13:58 out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 44414992 Dec 10 14:27 out/arch/arm64/boot/Image
 
---- apply log tail ---
+### vermagic raw
+4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
+4.19.157-perf-g240e1d0a5f52
+### suspect symbols
+ffffff8008141260 T glk_maxfreq_break
+ffffff80081425a4 T update_pkg_load
+ffffff8008144e7c T migt_monitor_init
+ffffff8008e99a6c T migt_enable
+ffffff800b05ff0c b migt_enabled
+--- errors ---
