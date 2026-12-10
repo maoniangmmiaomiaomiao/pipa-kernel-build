@@ -1,4 +1,4 @@
-=== build 48604346124 · Thu Dec 10 17:30:05 UTC 2026 ===
+=== build 48605627336 · Thu Dec 10 17:37:57 UTC 2026 ===
 
 ##### 1. VERMAGIC #####
 NO_IMAGE
@@ -14,17 +14,4 @@ NO_MODULE_SYMVERS
 NO_IMAGE
 
 ### build errors
-4:ccache: error: Could not find compiler "clang-10" in PATH
-5:ccache: error: Could not find compiler "clang-10" in PATH
-6:ccache: error: Could not find compiler "clang-10" in PATH
-7:ccache: error: Could not find compiler "clang-10" in PATH
-9:ccache: error: Could not find compiler "clang-10" in PATH
-11:ccache: error: Could not find compiler "clang-10" in PATH
-12:ccache: error: Could not find compiler "clang-10" in PATH
-13:ccache: error: Could not find compiler "clang-10" in PATH
-14:ccache: error: Could not find compiler "clang-10" in PATH
-15:ccache: error: Could not find compiler "clang-10" in PATH
-16:ccache: error: Could not find compiler "clang-10" in PATH
-19:ccache: error: Could not find compiler "clang-10" in PATH
-20:ccache: error: Could not find compiler "clang-10" in PATH
 26:BUILD_RC=2
