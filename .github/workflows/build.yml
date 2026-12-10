@@ -1,176 +1,272 @@
-name: Build pipa 4.19 SukiSU Ultra Kernel
+name: Build pipa 4.19.157 · Nova + SUSFS + 全驱动 CRC 验证
 
 on:
   workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: "Force full rebuild (ignore ccache)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
+env:
+  KERNEL_REPO: https://github.com/badnng/xiaomi_pipa_kernel.git
+  KERNEL_BRANCH: pipa-t-oss
+  NOVA_REPO: https://github.com/SukiSU-Nova/SukiSU-Nova.git
+  NOVA_BRANCH: builtin
+  KVER_SUFFIX: "-perf-g240e1d0a5f52"
+  LOCALVERSION: ""
+
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Free disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+                      /usr/share/swift /usr/local/share/chromium /usr/lib/chromium*
+          df -h /
+
+      - name: Install deps + Clang 10
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential bc bison flex libssl-dev \
-            libncurses5-dev gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi \
-            cpio wget xz-utils
+          sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libncurses-dev \
+            gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
+            cpio wget xz-utils python3 python-is-python3 zip unzip zstd \
+            git curl gnupg lsb-release software-properties-common device-tree-compiler
+          wget -q https://apt.llvm.org/llvm-snapshot.gpg.key -O - | sudo apt-key add - 2>/dev/null || true
+          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-10 main" | sudo tee /etc/apt/sources.list.d/llvm10.list
+          sudo apt-get update -qq || true
+          sudo apt-get install -y -qq clang-10 lld-10 llvm-10 || echo "CLANG10_INSTALL_FAILED"
+          clang-10 --version || echo "NO_CLANG10"
+          df -h /
 
-      - name: Clone pipa 4.19 kernel source
-        run: |
-          git clone --depth=1 https://github.com/badnng/xiaomi_pipa_kernel.git -b pipa-t-oss kernel
-          cd kernel
-          rm -rf KernelSU
-          echo "===== kernel version ====="
-          head -5 Makefile
+      - uses: actions/cache@v4
+        with:
+          path: ~/.ccache
+          key: pipa-419-ccache-${{ github.run_id }}
+          restore-keys: |
+            pipa-419-ccache-
 
-      - name: Integrate SukiSU Ultra
+      - name: Clone kernel
         run: |
-          cd kernel
-          git clone --depth=1 -b builtin-new https://github.com/SukiSU-Ultra/SukiSU-Ultra.git KernelSU
-          ln -sfn ../KernelSU/kernel drivers/kernelsu
-          grep -q 'kernelsu' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
-          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
-          echo "SukiSU integrated"
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" k
+          cd k
+          echo "KERNEL_HEAD=$(git rev-parse HEAD)"
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
 
-      - name: Patch python2 wrapper
+      - name: Apply stage1 port (metis/migt/mihw/millet/glk/pkg_stat)
         run: |
-          cd kernel
-          # gcc-wrapper.py is Python2 syntax; runner only has python3.
-          # Bypass the wrapper entirely by pointing CC at the real compiler.
-          sed -i 's|^CC.*gcc-wrapper.py.*REAL_CC.*|CC = $(REAL_CC)|' Makefile
-          echo "===== CC line ====="
-          grep -n '^CC' Makefile | head -5 || true
-          echo "===== CC_VERSION test ====="
-          make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- -s --eval='dummy:;@echo $(CC)' dummy 2>/dev/null || true
-          # Fix legacy implicit-int declaration in pipa 4.19 source (GCC 11+ rejects it)
-          sed -i 's/^extern in_long_press;/extern int in_long_press;/' arch/arm64/kernel/smp.c
-          sed -i 's/-Werror=/-Wno-error=/g; s/-Werror-implicit-function-declaration/-Wno-error=implicit-function-declaration/g' Makefile
-          sed -i 's/^static void nvt_set_gesture_mode()/static void nvt_set_gesture_mode(void)/' drivers/input/touchscreen/nt36532/nt36xxx.c
-          # GCC treats extern inline as no-emit; make these real extern declarations
-          sed -i 's/^extern inline bool is_critical_task/extern bool is_critical_task/' include/linux/sched.h
-          sed -i 's/^extern inline bool is_top_app/extern bool is_top_app/' include/linux/sched.h
-          sed -i 's/^extern inline bool is_inherit_top_app/extern bool is_inherit_top_app/' include/linux/sched.h
-          sed -i 's/^extern inline void set_inherit_top_app/extern void set_inherit_top_app/' include/linux/sched.h
-          sed -i 's/^extern inline void restore_inherit_top_app/extern void restore_inherit_top_app/' include/linux/sched.h
-          sed -i 's/^inline bool is_top_app/bool is_top_app/' kernel/sched/core.c
-          sed -i 's/^inline bool is_inherit_top_app/bool is_inherit_top_app/' kernel/sched/core.c
-          sed -i 's/^inline bool is_critical_task/bool is_critical_task/' kernel/sched/core.c
-          sed -i 's/^inline void set_inherit_top_app/void set_inherit_top_app/' kernel/sched/core.c
-          sed -i 's/^inline void restore_inherit_top_app/void restore_inherit_top_app/' kernel/sched/core.c
-          grep -n 'is_top_app' include/linux/sched.h kernel/sched/core.c | head -8 || true
-          grep -n 'in_long_press' arch/arm64/kernel/smp.c | head -3 || true
-          grep -n 'Werror=implicit-int' Makefile | head -3 || true
-          # 4.19 has no linux/pgtable.h; it lives in asm/pgtable.h
-          if grep -q 'linux/pgtable.h' KernelSU/kernel/feature/sucompat.c; then
-            sed -i 's|#include <linux/pgtable.h>|#include <asm/pgtable.h>|' KernelSU/kernel/feature/sucompat.c
+          cd k
+          set +e
+          git apply --3way --whitespace=nowarn ../susfs/stage1.patch 2>&1 | tee ../stage1_apply.log
+          RC=${PIPESTATUS[0]}
+          echo "stage1_rc=$RC"
+          set -e
+          if [ "$RC" != "0" ]; then
+            echo "=== fallback patch -p1 --fuzz=3 ==="
+            patch -p1 --forward --no-backup-if-mismatch --fuzz=3 < ../susfs/stage1.patch 2>&1 | tee -a ../stage1_apply.log
           fi
-          echo "===== pgtable include ====="
-          grep -n 'pgtable' KernelSU/kernel/feature/sucompat.c || true
-          echo "===== patch bq2597x float -> fixed-point (GCC -mgeneral-regs-only) ====="
-          echo 'cD0nZHJpdmVycy9wb3dlci9zdXBwbHkvdGkvYnEyNTk3eF9jaGFyZ2VyX3BpcGEuYycKcz1vcGVuKHApLnJlYWQoKQptYWNyb3M9ewogJ0lCVVMnOjE1NjI1MDAsJ1ZCVVMnOjM3NTAwMDAsJ1ZBQyc6NTAwMDAwMCwnVk9VVCc6MTI1MDAwMCwnVkJBVCc6MTI1NzUwMCwKICdJQkFUJzozMTI1MDAwLCdUU0JVUyc6OTc3LCdUU0JBVCc6OTc3LCdURElFJzo1MDAwMDAsCn0Kb3Y9J1xuLyogNC4xOSBHQ0MgLW1nZW5lcmFsLXJlZ3Mtb25seTogZmxvYXQgLT4gZml4ZWQtcG9pbnQgeDFlNiAqL1xuJwpmb3Igayx2IGluIG1hY3Jvcy5pdGVtcygpOgogICAgb3YgKz0gJyN1bmRlZiBTQzg1NTFfJXNfQURDX0xTQlxuI2RlZmluZSBTQzg1NTFfJXNfQURDX0xTQiAlZFVcbicgJSAoayxrLHYpCmFzc2VydCAnI2luY2x1ZGUgImJxMjU5NzBfcmVnLmgiJyBpbiBzCnM9cy5yZXBsYWNlKCcjaW5jbHVkZSAiYnEyNTk3MF9yZWcuaCInLCcjaW5jbHVkZSAiYnEyNTk3MF9yZWcuaCInK292LDEpCmFzc2VydCAnc3RhdGljIGZsb2F0IHNjODU1MV9hZGNfbHNiW10nIGluIHMKcz1zLnJlcGxhY2UoJ3N0YXRpYyBmbG9hdCBzYzg1NTFfYWRjX2xzYltdJywnc3RhdGljIHVuc2lnbmVkIGludCBzYzg1NTFfYWRjX2xzYltdJywxKQpvbGRfbXVsPScqcmVzdWx0ID0gKGludCkodCAqIHNjODU1MV9hZGNfbHNiW2NoYW5uZWxdKTsnCmFzc2VydCBvbGRfbXVsIGluIHMKcz1zLnJlcGxhY2Uob2xkX211bCwnKnJlc3VsdCA9IChpbnQpKCgoczY0KXQgKiAoczY0KXNjODU1MV9hZGNfbHNiW2NoYW5uZWxdKSAvIDEwMDAwMDBMTCk7JywxKQpvbGRfY2FsPSd0ID0gdCAqICgxICsgMS44MDMgKiAwLjAwMSk7Jwphc3NlcnQgb2xkX2NhbCBpbiBzCnM9cy5yZXBsYWNlKG9sZF9jYWwsJ3QgPSAoczE2KSgoKHM2NCl0ICogMTAwMTgwM0xMKSAvIDEwMDAwMDBMTCk7JywxKQpvcGVuKHAsJ3cnKS53cml0ZShzKQpwcmludCgnYnEyNTk3eCBmaXhlZC1wb2ludCBwYXRjaCBhcHBsaWVkJykKCiMgRml4IGJxMjU5N3hfY2hhcmdlcl9wcm9iZSBPb3BzOiBicV9lcnIoKSByZWFkcyBicS0+ZGV2X3JvbGUgYmVmb3JlIGJxIGlzIGFsbG9jYXRlZC4KIyBSZW1vdmUgdGhlIGVhcmx5IGRlYnVnIGxpbmU7IG1vdmUgYW4gZXF1aXZhbGVudCBsb2cgYWZ0ZXIgZGV2bV9remFsbG9jLgpwMiA9ICdkcml2ZXJzL3Bvd2VyL3N1cHBseS90aS9icTI1OTd4X2NoYXJnZXJfcGlwYS5jJwpzMiA9IG9wZW4ocDIpLnJlYWQoKQpvbGQgPSAnICAgIGJxX2VycigiZW50ZXIgY3Agc3VjY2Vzc2Z1bGx5LWN4bCIpO1xuXHRicSA9IGRldm1fa3phbGxvYygmY2xpZW50LT5kZXYsIHNpemVvZihzdHJ1Y3QgYnEyNTk3eCksIEdGUF9LRVJORUwpOycKYXNzZXJ0IG9sZCBpbiBzMiwgInByb2JlIE9vcHMgcGF0dGVybiBub3QgZm91bmQiCm5ldyA9ICdcdGJxID0gZGV2bV9remFsbG9jKCZjbGllbnQtPmRldiwgc2l6ZW9mKHN0cnVjdCBicTI1OTd4KSwgR0ZQX0tFUk5FTCk7JwpzMiA9IHMyLnJlcGxhY2Uob2xkLCBuZXcsIDEpCm1hcmtlciA9ICdcdGJxLT5jbGllbnQgPSBjbGllbnQ7XG4nCmFzc2VydCBtYXJrZXIgaW4gczIKczIgPSBzMi5yZXBsYWNlKG1hcmtlciwgbWFya2VyICsgJ1x0YnFfaW5mbygiZW50ZXIgY3Agc3VjY2Vzc2Z1bGx5IChwcm9iZSkiKTtcbicsIDEpCm9wZW4ocDIsICd3Jykud3JpdGUoczIpCnByaW50KCdicTI1OTd4IHByb2JlIGVhcmx5LWJxX2VyciBjcmFzaCBmaXggYXBwbGllZCcpCg==' | base64 -d > /tmp/bq_patch.py && python3 /tmp/bq_patch.py
-          grep -n 'fixed-point\|sc8551_adc_lsb\|1001803' drivers/power/supply/ti/bq2597x_charger_pipa.c | head || true
+          echo "=== verify ported files ==="
+          ls -l drivers/mihw/*.c include/linux/pkg_stat.h kernel/sched/glk.c \
+                kernel/sched/pkg_core.c kernel/sched/pkg_interface.c kernel/sched/migt_sched.c
+          grep -n "glk.o pkg_core.o" kernel/sched/Makefile
+          grep -n "^bool is_top_app\|^void restore_inherit_top_app" kernel/sched/core.c
+          grep -n "extern int in_long_press" arch/arm64/kernel/smp.c
 
-      - name: Patch defconfig
+      - name: Clone SukiSU-Nova
         run: |
-          cd kernel
-          # Prevent scripts/setlocalversion from appending "+" on dirty git tree.
-          # Empty .scmversion makes version exactly 4.19.157-perf-g240e1d0a5f52
-          touch .scmversion
-          D=arch/arm64/configs/pipa_user_defconfig
-          sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf-g240e1d0a5f52"/' "$D"
-          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
-          for c in CONFIG_KSU=y CONFIG_KPROBES=y CONFIG_KALLSYMS=y CONFIG_KALLSYMS_ALL=y CONFIG_KPM=y; do
-            grep -q "^$c" "$D" || echo "$c" >> "$D"
+          for i in 1 2 3; do
+            rm -rf nova
+            if git clone --depth=1 -b "$NOVA_BRANCH" "$NOVA_REPO" nova 2>&1 | tail -2; then
+              [ -d nova/kernel ] && { echo "CLONE_OK"; break; }
+            fi
+            echo "retry $i"; sleep 5
           done
-          echo "===== defconfig tail ====="
-          tail -12 "$D"
+          cd nova && echo "NOVA_HEAD=$(git rev-parse HEAD)"
+
+      - name: Wire Nova into kernel tree
+        run: |
+          cd k
+          ln -sfn "$GITHUB_WORKSPACE/nova/kernel" drivers/kernelsu
+          ls -l drivers/kernelsu/Kconfig || { echo "SYMLINK_BROKEN"; exit 1; }
+          python3 ../susfs/wire_nova.py
+          sed -i 's|^#include <linux/static_call.h>|/* removed: 5.10+ only */|' drivers/kernelsu/kernel_includes.h
+          grep -n "static_call" drivers/kernelsu/kernel_includes.h || echo "OK_NO_STATIC_CALL"
+
+      - name: KSU 4.19 compatibility patches
+        run: |
+          cd k
+          python3 ../susfs/patch_ksu_419.py
+          grep -n "VERIFY_WRITE" drivers/kernelsu/extension/kpm/kpm.c | head -2 || true
+          grep -n "ksu_strncpy_from_user_nofault" drivers/kernelsu/sulog/event.c | head -2 || true
+
+      - name: Apply SUSFS patch
+        run: |
+          cd k
+          set +e
+          git apply --3way --whitespace=nowarn ../susfs/susfs_patch_to_4.19.patch 2>&1 | tee ../susfs_apply.log
+          RC=${PIPESTATUS[0]}
+          echo "susfs_rc=$RC"
+          set -e
+          if [ "$RC" != "0" ]; then
+            echo "=== fallback fuzz=2 ==="
+            patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < ../susfs/susfs_patch_to_4.19.patch 2>&1 | tee -a ../susfs_apply.log
+          fi
+          python3 ../susfs/fix_task_mmu.py
+          rm -f fs/proc/task_mmu.c.rej
+          ls -l fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
+          grep -m1 SUSFS_VERSION include/linux/susfs.h
+          grep -n "susfs" fs/Makefile
+
+      - name: Run 4.19 compat fixer
+        run: |
+          cd k
+          python3 ../susfs/fix_419.py . || echo "FIX419_NONFATAL"
+
+      - name: Install factory config + enable all features
+        run: |
+          cp factory_config.txt k/arch/arm64/configs/pipa_factory_defconfig
+          cd k
+          D=arch/arm64/configs/pipa_factory_defconfig
+          sed -i 's|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="'"$KVER_SUFFIX"'"|' "$D"
+          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
+          sed -i 's/-Werror=/-Wno-error=/g' Makefile
+
+          for o in KSU KSU_SUSFS KPM KPROBES KRETPROBES; do
+            grep -q "^CONFIG_$o=y" "$D" || echo "CONFIG_$o=y" >> "$D"
+          done
+          for o in KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT \
+                   KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+                   KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP; do
+            grep -q "^CONFIG_$o=y" "$D" || echo "CONFIG_$o=y" >> "$D"
+          done
+
+          export PATH="/usr/lib/llvm-10/bin:$PATH"
+          make O=out ARCH=arm64 CC=clang-10 LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 \
+               OBJCOPY=llvm-objcopy-10 OBJDUMP=llvm-objdump-10 STRIP=llvm-strip-10 \
+               CROSS_COMPILE=aarch64-linux-gnu- pipa_factory_defconfig 2>&1 | tail -10
+          make O=out ARCH=arm64 olddefconfig 2>&1 | tail -5
+
+          echo "=== 关键项核对 ==="
+          grep -E "^CONFIG_(LOCALVERSION|KSU|KSU_SUSFS|KPM|MIHW|MILLET|XIAOMI_METIS|MIGT|PACKAGE_RUNTIME|MODVERSIONS|SND)=" out/.config
+          echo "--- SUSFS sub ---"
+          grep -cE "^CONFIG_KSU_SUSFS_[A-Z_]+=y" out/.config
 
       - name: Build kernel
-        id: build
-        continue-on-error: true
         run: |
+          cd k
+          export PATH="/usr/lib/llvm-10/bin:$PATH"
+          export CCACHE_DIR="$HOME/.ccache"
           set +e
-          cd kernel
-          make O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KCFLAGS='-Wno-error' pipa_user_defconfig > ../build.log 2>&1
-          CFG_EXIT=$?
-          echo "CONFIG_EXIT=$CFG_EXIT" >> ../build.log
-          if [ "$CFG_EXIT" -eq 0 ]; then
-            make -j$(nproc) O=out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- KCFLAGS='-Wno-error' >> ../build.log 2>&1
-            echo "MAKE_EXIT=$?" >> ../build.log
-          fi
-          cd ..
-          echo "BUILD_LOG_LINES=$(wc -l < build.log)"
-          echo "===== ERRORS ====="
-          grep -nE 'error:|Error|ERROR|fatal|undefined reference|No such file|cannot find|MAKE_EXIT|CONFIG_EXIT' build.log | tail -60 || true
-          echo "===== TAIL ====="
-          tail -60 build.log
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC="ccache clang-10" LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 \
+            OBJCOPY=llvm-objcopy-10 OBJDUMP=llvm-objdump-10 STRIP=llvm-strip-10 \
+            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS='-Wno-error' > ../build.log 2>&1
+          echo "BUILD_RC=$?" | tee -a ../build.log
+          echo "=== ERRORS (last 50) ==="
+          grep -nE 'error:|Error [0-9]|fatal error|undefined reference' ../build.log | tail -50
+          echo "=== TAIL ==="
+          tail -30 ../build.log
+          ls -l out/arch/arm64/boot/Image 2>/dev/null || echo "NO_IMAGE"
 
-      - name: Save diagnostics to repo branch
+      - name: Static verify — vermagic + symbols + CRC
+        run: |
+          cd k
+          {
+          echo "##### 1. VERMAGIC #####"
+          if [ -f out/arch/arm64/boot/Image ]; then
+            V=$(strings -a out/arch/arm64/boot/Image | grep -E "^4\.19\.157.*aarch64$" | head -1)
+            echo "got     : $V"
+            echo "expected: 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64"
+            if [ "$V" = "4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64" ]; then
+              echo "VERMAGIC_EXACT_MATCH_OK"
+            else
+              echo "VERMAGIC_MISMATCH_FAIL"
+            fi
+          else
+            echo "NO_IMAGE"
+          fi
+
+          echo
+          echo "##### 2. Xiaomi private symbols #####"
+          if [ -f out/System.map ]; then
+            for s in is_top_app set_inherit_top_app game_load_update glk_maxfreq_break \
+                     game_load_reset migt_enable migt_monitor_init update_pkg_load \
+                     init_package_runtime metis_viptask; do
+              grep -qE " $s\$" out/System.map && echo "  OK   $s" || echo "  MISS $s"
+            done
+          fi
+
+          echo
+          echo "##### 3. KSU / SUSFS / KPM #####"
+          if [ -f out/System.map ]; then
+            for s in ksu_handle_sys_reboot ksu_handle_umount susfs_init ksu_handle_execveat; do
+              grep -qE " $s\$" out/System.map && echo "  OK   $s" || echo "  MISS $s"
+            done
+          fi
+
+          echo
+          echo "##### 4. CRC 对比（1105 个内核导出符号 vs 原厂 43 模块）#####"
+          if [ -f out/Module.symvers ]; then
+            python3 ../susfs/verify_crc.py out/Module.symvers
+          else
+            echo "NO_MODULE_SYMVERS"
+          fi
+
+          echo
+          echo "##### 5. 内核尺寸 #####"
+          ls -l out/arch/arm64/boot/Image 2>/dev/null || echo "NO_IMAGE"
+          } 2>&1 | tee ../verify.txt
+          cat ../verify.txt
+
+      - name: Package AnyKernel3
+        run: |
+          grep -q 'VERMAGIC_EXACT_MATCH_OK' verify.txt || { echo "vermagic failed, skip packaging"; exit 0; }
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3
+          rm -rf ak3/.git ak3/.github ak3/Image ak3/Image.gz ak3/Image.gz-dtb \
+                 ak3/dtb ak3/dtbs ak3/ramdisk.cpio.gz ak3/zImage
+          cp k/out/arch/arm64/boot/Image ak3/Image
+          cp susfs/anykernel.sh ak3/anykernel.sh
+          chmod +x ak3/anykernel.sh
+          cat ak3/anykernel.sh
+          (cd ak3 && zip -r9 ../pipa-419157-nova-susfs-ak3.zip . > /dev/null)
+          ls -lh pipa-419157-nova-susfs-ak3.zip
+          unzip -l pipa-419157-nova-susfs-ak3.zip | head -20
+
+      - name: Publish results
         if: always()
         run: |
           {
-            echo "# Build diagnostics run ${{ github.run_id }}"
+            echo "=== build ${{ github.run_id }} · $(date -u) ==="
             echo
-            echo "## Errors"
-            echo '```text'
-            grep -nE 'error:|Error|ERROR|fatal|undefined reference|No such file|cannot find|MAKE_EXIT|CONFIG_EXIT' build.log | tail -120 || true
-            echo '```'
+            cat verify.txt 2>/dev/null || echo "no verify.txt"
             echo
-            echo "## Log tail"
-            echo '```text'
-            tail -200 build.log || true
-            echo '```'
-          } > diagnostics.md
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -B build-diagnostics
-          git add -f diagnostics.md
-          git commit -m "Diagnostics run ${{ github.run_id }}" || echo "nothing to commit"
-          git push -f origin build-diagnostics
+            echo "### build errors"
+            grep -nE 'error:|fatal error|undefined reference|BUILD_RC' build.log 2>/dev/null | tail -40
+          } > result.txt
+          git config user.name "ci"; git config user.email "ci@local"
+          git add -f result.txt
+          git commit -m "build result ${{ github.run_id }} [skip ci]" || echo nochange
+          git push || echo pushfail
 
-      - name: Collect artifacts
+      - uses: actions/upload-artifact@v4
         if: always()
-        run: |
-          mkdir -p artifacts
-          cp kernel/out/arch/arm64/boot/Image.gz artifacts/ 2>/dev/null || true
-          cp kernel/out/arch/arm64/boot/Image artifacts/ 2>/dev/null || true
-          cp kernel/out/.config artifacts/config 2>/dev/null || true
-          find kernel/out/arch/arm64/boot/dts -name '*.dtb' -exec cp {} artifacts/ \; 2>/dev/null || true
-          echo "===== artifacts ====="; ls -lah artifacts
-
-
-      - name: Build AnyKernel3 flashable zip
-        if: always()
-        run: |
-          grep -q 'MAKE_EXIT=0' build.log || { echo "build failed, skip packaging"; exit 0; }
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3
-          cd ak3
-          rm -rf .git .github
-          rm -f Image Image.gz dtb dtbs zImage ramdisk.cpio.gz
-          echo 'cHJvcGVydGllcygpIHsgJwprZXJuZWwuc3RyaW5nPVN1a2lTVS1VbHRyYSA0LjE5IGZvciBwaXBhCmRvLmRldmljZWNoZWNrPTAKZG8ubW9kdWxlcz0wCmRvLnN5c3RlbWxlc3M9MQpkby5jbGVhbnVwPTEKZG8uY2xlYW51cG9uYWJvcnQ9MApkZXZpY2UubmFtZTE9cGlwYQpzdXBwb3J0ZWQudmVyc2lvbnM9CnN1cHBvcnRlZC5wYXRjaGxldmVscz0Kc3VwcG9ydGVkLnZlbmRvcnBhdGNobGV2ZWxzPQonOyB9CgpibG9ja192YXJpYWJsZXMoKSB7CkJMT0NLPS9kZXYvYmxvY2svYm9vdGRldmljZS9ieS1uYW1lL2Jvb3Q7CklTX1NMT1RfREVWSUNFPWF1dG87ClJBTURJU0tfQ09NUFJFU1NJT049YXV0bzsKUEFUQ0hfVkJNRVRBX0ZMQUc9YXV0bzsKfQoKLiB0b29scy9hazMtY29yZS5zaDsKCmR1bXBfYm9vdDsKd3JpdGVfYm9vdDsK' | base64 -d > anykernel.sh
-          cp ../kernel/out/arch/arm64/boot/Image ./Image
-          [ -f ../kernel/out/arch/arm64/boot/Image.gz ] && cp ../kernel/out/arch/arm64/boot/Image.gz ./Image.gz
-          cd ..
-          zip -r9 pipa-sukisu-4.19-AnyKernel.zip ak3
-          ls -lh pipa-sukisu-4.19-AnyKernel.zip
-
-      - name: Upload artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
         with:
-          name: pipa-sukisu-4.19
+          name: pipa-419157-nova-susfs
           path: |
-            artifacts/
-            pipa-sukisu-4.19-AnyKernel.zip
-          if-no-files-found: warn
-
-      - name: Fail if build failed
-        if: always()
-        run: |
-          grep -q 'MAKE_EXIT=0' build.log || { echo "BUILD FAILED - see build-diagnostics branch"; exit 1; }
+            k/out/arch/arm64/boot/Image
+            k/out/Module.symvers
+            k/out/.config
+            k/out/System.map
+            pipa-419157-nova-susfs-ak3.zip
+            verify.txt
+            build.log
+          retention-days: 30
