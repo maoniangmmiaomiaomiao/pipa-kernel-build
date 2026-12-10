@@ -1,4 +1,4 @@
-name: Build pipa 4.19.157 · Nova + SUSFS + 全驱动 CRC 验证
+name: Build pipa 4.19.157 · SukiSU Nova + KPM (liyafe1997 sm8250_mod base)
 
 on:
   workflow_dispatch:
@@ -7,21 +7,22 @@ on:
         description: "Force full rebuild (ignore ccache)"
         type: boolean
         default: false
-      baseline:
-        description: "PRISTINE baseline: skip stage1/Nova/SUSFS, only factory config"
+      enable_kpm:
+        description: "Enable KPM"
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: write
 
 env:
-  KERNEL_REPO: https://github.com/badnng/xiaomi_pipa_kernel.git
-  KERNEL_BRANCH: pipa-t-oss
+  KERNEL_REPO: https://github.com/liyafe1997/kernel_xiaomi_sm8250_mod.git
+  KERNEL_BRANCH: android15-lineage22-mod
+  AK3_REPO: https://github.com/liyafe1997/AnyKernel3.git
+  AK3_BRANCH: kona
   NOVA_REPO: https://github.com/SukiSU-Nova/SukiSU-Nova.git
-  NOVA_BRANCH: builtin
-  KVER_SUFFIX: "-perf-g240e1d0a5f52"
-  LOCALVERSION: ""
+  NOVA_REF: builtin
+  KPM_VERSION: "0.12.0"
 
 jobs:
   build:
@@ -37,267 +38,162 @@ jobs:
                       /usr/share/swift /usr/local/share/chromium /usr/lib/chromium*
           df -h /
 
-      - name: Install deps + Android NDK r21e (clang 10.0.7, matches factory)
+      - name: Install deps + Proton Clang 20210522
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libncurses-dev \
+          sudo apt-get install -y -qq --no-install-recommends \
+            bc bison build-essential ca-certificates ccache curl flex git \
+            libelf-dev libssl-dev python3 unzip wget zip zstd \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
-            cpio wget xz-utils python3 python-is-python3 zip unzip zstd \
-            git curl gnupg lsb-release software-properties-common device-tree-compiler
+            cpio device-tree-compiler
 
           cd "$HOME"
-          echo "=== fetch Android NDK r21e (clang 10.0.7) ==="
           for U in \
-            "https://dl.google.com/android/repository/android-ndk-r21e-linux-x86_64.zip" \
-            "https://mirrors.cloud.tencent.com/AndroidSDK/android-ndk-r21e-linux-x86_64.zip" ; do
-            if wget -q --tries=2 --timeout=120 -O ndk.zip "$U"; then
-              echo "downloaded from $U"; break
-            fi
+            "https://github.com/kdrag0n/proton-clang/archive/refs/tags/20210522.zip" \
+            "https://mirror.ghproxy.com/https://github.com/kdrag0n/proton-clang/archive/refs/tags/20210522.zip" ; do
+            if wget -q --tries=2 --timeout=180 -O pc.zip "$U"; then echo "got $U"; break; fi
           done
-          ls -lh ndk.zip
-          unzip -q ndk.zip
-          NDK="$HOME/android-ndk-r21e"
-          TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          test -x "$TC/clang" || { echo "NDK_CLANG_MISSING"; ls "$NDK"; exit 1; }
+          ls -lh pc.zip
+          unzip -q pc.zip
+          rm -f pc.zip
+          TC="$HOME/proton-clang-20210522/bin"
+          test -x "$TC/clang" || { echo "CLANG_MISSING"; find "$HOME" -maxdepth 2 -name clang -type f | head; exit 1; }
           "$TC/clang" --version | head -2
-          echo "$TC" >> "$GITHUB_PATH"
           echo "TC=$TC" >> "$GITHUB_ENV"
+          echo "$TC" >> "$GITHUB_PATH"
 
-      - name: Clone kernel
+      - name: Clone kernel + AnyKernel3
         run: |
           git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" k
-          cd k
-          echo "KERNEL_HEAD=$(git rev-parse HEAD)"
-          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
+          git clone --depth=1 -b "$AK3_BRANCH" --single-branch "$AK3_REPO" ak3
+          cd k && git log --oneline -1 && echo "---" && ls techpack/audio/config/konaauto.conf drivers/xiaomi/Kconfig
 
-      - name: Apply stage1 port (metis/migt/mihw/millet/glk/pkg_stat)
-        if: ${{ !inputs.baseline }}
+      - name: Integrate SukiSU Nova (builtin)
         run: |
           cd k
-          set +e
-          git apply --3way --whitespace=nowarn ../susfs/stage1.patch 2>&1 | tee ../stage1_apply.log
-          RC=${PIPESTATUS[0]}
-          echo "stage1_rc=$RC"
-          set -e
-          if [ "$RC" != "0" ]; then
-            echo "=== fallback patch -p1 --fuzz=3 ==="
-            patch -p1 --forward --no-backup-if-mismatch --fuzz=3 < ../susfs/stage1.patch 2>&1 | tee -a ../stage1_apply.log
-          fi
-          echo "=== verify ported files ==="
-          ls -l drivers/mihw/*.c include/linux/pkg_stat.h kernel/sched/glk.c \
-                kernel/sched/pkg_core.c kernel/sched/pkg_interface.c kernel/sched/migt_sched.c
-          grep -n "glk.o pkg_core.o" kernel/sched/Makefile
-          grep -n "^bool is_top_app\|^void restore_inherit_top_app" kernel/sched/core.c
-          grep -n "extern int in_long_press" arch/arm64/kernel/smp.c
+          curl -LSs "$NOVA_REPO/raw/$NOVA_REF/kernel/setup.sh" | bash -s "$NOVA_REF"
+          echo "=== Nova tree ==="
+          ls -d KernelSU* kernelsu* 2>/dev/null || true
+          grep -m1 "KSU_VERSION\|KERNEL_SU_VERSION" $(find . -name 'version.h' -path '*[Kk]ernel[Ss][Uu]*' | head -1) 2>/dev/null || true
 
-      - name: Clone SukiSU-Nova
-        if: ${{ !inputs.baseline }}
-        run: |
-          for i in 1 2 3; do
-            rm -rf nova
-            if git clone --depth=1 -b "$NOVA_BRANCH" "$NOVA_REPO" nova 2>&1 | tail -2; then
-              [ -d nova/kernel ] && { echo "CLONE_OK"; break; }
-            fi
-            echo "retry $i"; sleep 5
-          done
-          cd nova && echo "NOVA_HEAD=$(git rev-parse HEAD)"
+      - name: Inject Nova 4.19 hooks
+        run: python3 scripts/apply_nova_hooks.py "$PWD/k"
 
-      - name: Wire Nova into kernel tree
-        if: ${{ !inputs.baseline }}
+      - name: Configure (pipa_defconfig + Nova switches)
         run: |
           cd k
-          ln -sfn "$GITHUB_WORKSPACE/nova/kernel" drivers/kernelsu
-          ls -l drivers/kernelsu/Kconfig || { echo "SYMLINK_BROKEN"; exit 1; }
-          python3 ../susfs/wire_nova.py
-          sed -i 's|^#include <linux/static_call.h>|/* removed: 5.10+ only */|' drivers/kernelsu/kernel_includes.h
-          grep -n "static_call" drivers/kernelsu/kernel_includes.h || echo "OK_NO_STATIC_CALL"
+          GIT_COMMIT_ID=$(git rev-parse --short=8 HEAD)
+          echo "GIT_COMMIT_ID=$GIT_COMMIT_ID" >> "$GITHUB_ENV"
+          sed -i "s/-perf/-Nova-$(date +%Y%m%d)-${GIT_COMMIT_ID}/g" arch/arm64/configs/pipa_defconfig
 
-      - name: KSU 4.19 compatibility patches
-        if: ${{ !inputs.baseline }}
-        run: |
-          cd k
-          python3 ../susfs/patch_ksu_419.py
-          grep -n "VERIFY_WRITE" drivers/kernelsu/extension/kpm/kpm.c | head -2 || true
-          grep -n "ksu_strncpy_from_user_nofault" drivers/kernelsu/sulog/event.c | head -2 || true
+          dts=arch/arm64/boot/dts/vendor/qcom
+          sed -i 's|// mi,mdss-dsi-pan-enable-smart-fps|mi,mdss-dsi-pan-enable-smart-fps|g' ${dts}/dsi-panel* 2>/dev/null || true
+          sed -i 's|// mi,mdss-dsi-smart-fps-max_framerate|mi,mdss-dsi-smart-fps-max_framerate|g' ${dts}/dsi-panel* 2>/dev/null || true
+          sed -i 's|// qcom,mdss-dsi-pan-enable-smart-fps|qcom,mdss-dsi-pan-enable-smart-fps|g' ${dts}/dsi-panel* 2>/dev/null || true
+          sed -i 's|qcom,mdss-dsi-qsync-min-refresh-rate|//qcom,mdss-dsi-qsync-min-refresh-rate|g' ${dts}/dsi-panel* 2>/dev/null || true
 
-      - name: Apply SUSFS patch
-        if: ${{ !inputs.baseline }}
-        run: |
-          cd k
-          set +e
-          patch -p1 --forward --no-backup-if-mismatch --fuzz=3 < ../susfs/susfs_patch_to_4.19.patch 2>&1 | tee ../susfs_apply.log
-          echo "patch_rc=$?"
-          set -e
-          echo "=== rejected files ==="
-          find . -name '*.rej' | head -20
-          echo "=== overlay 4.19.157-specialized files ==="
-          python3 ../susfs/apply_susfs_419.py .
-          echo "=== 仍存在的 reject（应为空）==="
-          find . -name '*.rej' | head -20
-          python3 ../susfs/fix_task_mmu.py || true
-          ls -l fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
-          grep -m1 SUSFS_VERSION include/linux/susfs.h
-          grep -n "susfs" fs/Makefile
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu-"
+          echo "MAKE_ARGS=$MAKE_ARGS" >> "$GITHUB_ENV"
+          make $MAKE_ARGS pipa_defconfig
 
-      - name: Run 4.19 compat fixer
-        run: |
-          cd k
-          python3 ../susfs/fix_419.py . || echo "FIX419_NONFATAL"
+          scripts/config --file out/.config \
+            -e KSU -e KSU_FEATURE_ADBROOT -d KSU_DEBUG \
+            -d KSU_SUSFS -d KSU_SUSFS_SUS_PATH -d KSU_SUSFS_SUS_MOUNT -d KSU_SUSFS_SUS_KSTAT \
+            -d KSU_SUSFS_SPOOF_UNAME -d KSU_SUSFS_ENABLE_LOG -d KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -d KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -d KSU_SUSFS_OPEN_REDIRECT -d KSU_SUSFS_SUS_MAP \
+            -d KSU_SUSFS_PRIORITY_UID_FILTER \
+            -e KALLSYMS -e KALLSYMS_ALL \
+            --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
+            -e PERF_CRITICAL_RT_TASK -e SF_BINDER -e OVERLAY_FS -d DEBUG_FS \
+            -e MIGT -e MIGT_ENERGY_MODEL -e MIHW -e PACKAGE_RUNTIME_INFO \
+            -e BINDER_OPT -e KPERFEVENTS -e MILLET -e PERF_HUMANTASK \
+            -d LTO_CLANG -d LOCALVERSION_AUTO -e XIAOMI_MIUI \
+            -d MI_MEMORY_SYSFS -e TASK_DELAY_ACCT -e MIUI_ZRAM_MEMORY_TRACKING \
+            -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH \
+            -e MI_FRAGMENTION -e PERF_HELPER -e BOOTUP_RECLAIM -e MI_RECLAIM -e RTMM
 
-      - name: Install factory config + enable all features
-        run: |
-          cp factory_config.txt k/arch/arm64/configs/pipa_factory_defconfig
-          cd k
-          # baseline 模式没跑 stage1，drivers/Kconfig 里不会有 kernelsu 这一行；
-          # 但如果 Kconfig 残留引用则兜底移除，避免 syncconfig 崩溃
-          sed -i '\|^source "drivers/kernelsu/Kconfig"$|d' drivers/Kconfig
-          D=arch/arm64/configs/pipa_factory_defconfig
-          sed -i 's|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="'"$KVER_SUFFIX"'"|' "$D"
-          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
-          sed -i 's/-Werror=/-Wno-error=/g' Makefile
-
-          if [ "${{ inputs.baseline }}" = "true" ]; then
-            echo "=== BASELINE MODE: 只装原厂 config，不加任何 root 特性 ==="
+          if [ "${{ inputs.enable_kpm }}" = "true" ]; then
+            scripts/config --file out/.config -e KPM
           else
-          for o in KSU KSU_SUSFS KPM KPROBES KRETPROBES; do
-            grep -q "^CONFIG_$o=y" "$D" || echo "CONFIG_$o=y" >> "$D"
-          done
-          for o in KSU_SUSFS_SUS_PATH KSU_SUSFS_SUS_MOUNT KSU_SUSFS_SUS_KSTAT \
-                   KSU_SUSFS_SPOOF_UNAME KSU_SUSFS_ENABLE_LOG KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-                   KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG KSU_SUSFS_OPEN_REDIRECT KSU_SUSFS_SUS_MAP; do
-            grep -q "^CONFIG_$o=y" "$D" || echo "CONFIG_$o=y" >> "$D"
-          done
+            scripts/config --file out/.config -d KPM
           fi
 
-          export PATH="$TC:$PATH"
-          make O=out ARCH=arm64 CC="$TC/clang" LD="$TC/ld.lld" AR=llvm-ar NM=llvm-nm \
-               OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
-               CROSS_COMPILE=aarch64-linux-gnu- pipa_factory_defconfig 2>&1 | tail -10
-          make O=out ARCH=arm64 olddefconfig 2>&1 | tail -5
+          make $MAKE_ARGS olddefconfig
+          echo "=== 关键开关 ==="
+          grep -E "^CONFIG_(KSU|KPM|KALLSYMS|XIAOMI_MIUI|MODVERSIONS|LOCALVERSION|QCA_CLD_WLAN|EXFAT_FS)=" out/.config
+          echo "=== 确认无 vendor .ko 依赖：MODULES 与 built-in 驱动 ==="
+          grep -cE "^CONFIG_.*=m$" out/.config || true
 
-          echo "=== 预生成 auto.conf（避免远端 ccache 缺失引发 syncconfig 崩溃）==="
-          make O=out ARCH=arm64 CC="$TC/clang" LD="$TC/ld.lld" \
-               CROSS_COMPILE=aarch64-linux-gnu- prepare 2>&1 | tail -8 || true
-
-          echo "=== config diff vs factory ==="
-          python3 ../susfs/diff_config.py out/.config ../factory_config.txt
-
-          echo "=== 关键项核对 ==="
-          grep -E "^CONFIG_(LOCALVERSION|KSU|KSU_SUSFS|KPM|MIHW|MILLET|XIAOMI_METIS|MIGT|PACKAGE_RUNTIME|MODVERSIONS|SND)=" out/.config
-          echo "--- SUSFS sub ---"
-          grep -cE "^CONFIG_KSU_SUSFS_[A-Z_]+=y" out/.config || true
-
-      - name: Build kernel
+      - name: Build kernel Image + DTB
         run: |
           cd k
-          export PATH="$TC:$PATH"
-          CCWRAP="$TC/clang"
-          test -x "$CCWRAP" || { echo "CLANG_NOT_FOUND"; exit 1; }
-          echo "using CC=$CCWRAP"
-          "$CCWRAP" --version | head -1
-          set +e
-          make -j$(nproc) O=out ARCH=arm64 \
-            CC="$CCWRAP" LD=ld.lld AR=llvm-ar NM=llvm-nm \
-            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
-            CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS='-Wno-error' > ../build.log 2>&1
-          echo "BUILD_RC=$?" | tee -a ../build.log
-          echo "=== ERRORS (last 50) ==="
-          grep -nE 'error:|Error [0-9]|fatal error|undefined reference' ../build.log | tail -50
-          echo "=== TAIL ==="
-          tail -30 ../build.log
-          ls -l out/arch/arm64/boot/Image 2>/dev/null || echo "NO_IMAGE"
+          make $MAKE_ARGS -j"$(nproc)" 2>&1 | tee build.log
+          test -f out/arch/arm64/boot/Image
+          find out/arch/arm64/boot/dts -name '*.dtb' -exec cat {} + > out/arch/arm64/boot/dtb
+          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtb
 
-      - name: Static verify — vermagic + symbols + CRC
+      - name: Apply KPM patch
+        if: ${{ inputs.enable_kpm }}
+        run: |
+          cd k/out/arch/arm64/boot
+          wget -q "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/${KPM_VERSION}/patch_linux"
+          chmod +x patch_linux && ./patch_linux
+          test -f oImage
+          rm -f Image patch_linux && mv oImage Image
+          ls -lh Image
+
+      - name: Static verification
         run: |
           cd k
           {
-          echo "##### 1. VERMAGIC #####"
-          if [ -f out/arch/arm64/boot/Image ]; then
-            V=$(strings -a out/arch/arm64/boot/Image | grep -E "^4\.19\.157.*aarch64$" | head -1)
-            echo "got     : $V"
-            echo "expected: 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64"
-            if [ "$V" = "4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64" ]; then
-              echo "VERMAGIC_EXACT_MATCH_OK"
-            else
-              echo "VERMAGIC_MISMATCH_FAIL"
-            fi
-          else
-            echo "NO_IMAGE"
-          fi
-
-          echo
-          echo "##### 2. Xiaomi private symbols #####"
-          if [ -f out/System.map ]; then
-            for s in is_top_app set_inherit_top_app game_load_update glk_maxfreq_break \
-                     game_load_reset migt_enable migt_monitor_init update_pkg_load \
-                     init_package_runtime metis_viptask; do
-              grep -qE " $s\$" out/System.map && echo "  OK   $s" || echo "  MISS $s"
-            done
-          fi
-
-          echo
-          echo "##### 3. KSU / SUSFS / KPM #####"
-          if [ -f out/System.map ]; then
-            for s in ksu_handle_sys_reboot ksu_handle_umount susfs_init ksu_handle_execveat; do
-              grep -qE " $s\$" out/System.map && echo "  OK   $s" || echo "  MISS $s"
-            done
-          fi
-
-          echo
-          echo "##### 4. CRC 对比（1105 个内核导出符号 vs 原厂 43 模块）#####"
-          if [ -f out/Module.symvers ]; then
-            python3 ../susfs/verify_crc.py out/Module.symvers
-          else
-            echo "NO_MODULE_SYMVERS"
-          fi
-
-          echo
-          echo "##### 5. 内核尺寸 #####"
-          ls -l out/arch/arm64/boot/Image 2>/dev/null || echo "NO_IMAGE"
-          } 2>&1 | tee ../verify.txt
+            echo "=== build $(date -u) ==="
+            echo
+            echo "##### 1. Image 基本信息 #####"
+            ls -l out/arch/arm64/boot/Image
+            file out/arch/arm64/boot/Image 2>/dev/null | head -1
+            echo
+            echo "##### 2. vermagic #####"
+            python3 ../scripts/check_vermagic.py out/arch/arm64/boot/Image
+            echo
+            echo "##### 3. KSU / SUSFS / KPM / 小米私有符号 #####"
+            python3 ../scripts/check_symbols.py out/arch/arm64/boot/Image
+            echo
+            echo "##### 4. dtb #####"
+            ls -l out/arch/arm64/boot/dtb
+            echo
+            echo "##### 5. 是否残留 .ko 依赖 #####"
+            echo "built-in 驱动数（=y）: $(grep -cE '^CONFIG_.*=y$' out/.config)"
+            echo "模块驱动数（=m）: $(grep -cE '^CONFIG_.*=m$' out/.config || echo 0)"
+          } > ../verify.txt
           cat ../verify.txt
 
       - name: Package AnyKernel3
         run: |
-          grep -q 'VERMAGIC_EXACT_MATCH_OK' verify.txt || { echo "vermagic failed, skip packaging"; exit 0; }
-          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3
           rm -rf ak3/.git ak3/.github ak3/Image ak3/Image.gz ak3/Image.gz-dtb \
-                 ak3/dtb ak3/dtbs ak3/ramdisk.cpio.gz ak3/zImage
+                 ak3/dtb ak3/dtbs ak3/ramdisk.cpio.gz ak3/zImage 2>/dev/null || true
           cp k/out/arch/arm64/boot/Image ak3/Image
-          cp susfs/anykernel.sh ak3/anykernel.sh
-          chmod +x ak3/anykernel.sh
+          cp k/out/arch/arm64/boot/dtb ak3/dtb
           cat ak3/anykernel.sh
-          (cd ak3 && zip -r9 ../pipa-419157-nova-susfs-ak3.zip . > /dev/null)
-          ls -lh pipa-419157-nova-susfs-ak3.zip
-          unzip -l pipa-419157-nova-susfs-ak3.zip | head -20
+          ZIP="pipa-Nova-KPM-$(date +%Y%m%d)-${GIT_COMMIT_ID}-ak3.zip"
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+          (cd ak3 && zip -r9 "../$ZIP" . -x '.git/*' '.github/*' '*.zip' > /dev/null)
+          ls -lh "$ZIP"
+          unzip -l "$ZIP" | head -20
 
       - name: Publish results
-        if: always()
         run: |
-          {
-            echo "=== build ${{ github.run_id }} · $(date -u) ==="
-            echo
-            cat verify.txt 2>/dev/null || echo "no verify.txt"
-            echo
-            echo "### build errors"
-            grep -nE 'error:|fatal error|undefined reference|BUILD_RC' build.log 2>/dev/null | tail -40
-          } > result.txt
-          git config user.name "ci"; git config user.email "ci@local"
+          cp verify.txt result.txt
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
           git add -f result.txt
-          git commit -m "build result ${{ github.run_id }} [skip ci]" || echo nochange
-          git push || echo pushfail
+          git commit -m "verify: $(date -u +%Y%m%d-%H%M%S)" || true
+          git push || true
 
-      - uses: actions/upload-artifact@v4
-        if: always()
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
         with:
-          name: pipa-419157-nova-susfs
+          name: pipa-nova-kpm-ak3
           path: |
-            k/out/arch/arm64/boot/Image
-            k/out/Module.symvers
-            k/out/.config
-            k/out/System.map
-            pipa-419157-nova-susfs-ak3.zip
+            ${{ env.ZIP }}
             verify.txt
-            build.log
           retention-days: 30
