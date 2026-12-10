@@ -78,6 +78,23 @@ jobs:
           sed -i 's|^#include <linux/static_call.h>|/* #include <linux/static_call.h> - 5.10+ only, unused on 4.19 */|' drivers/kernelsu/kernel_includes.h
           grep -n "static_call" drivers/kernelsu/kernel_includes.h || echo "OK_REMOVED"
 
+      - name: apply SUSFS patch
+        run: |
+          cd k
+          set +e
+          git apply --3way --whitespace=nowarn ../susfs/susfs_patch_to_4.19.patch 2>&1 | tee ../susfs_apply.log
+          RC=${PIPESTATUS[0]}
+          echo "susfs_apply_rc=$RC"
+          set -e
+          if [ "$RC" != "0" ]; then
+            echo "=== fallback patch -p1 --fuzz=2 ==="
+            patch -p1 --forward --no-backup-if-mismatch --fuzz=2 < ../susfs/susfs_patch_to_4.19.patch 2>&1 | tee -a ../susfs_apply.log
+          fi
+          echo "=== verify susfs files ==="
+          ls -l fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h
+          grep -m1 SUSFS_VERSION include/linux/susfs.h || true
+          grep -n "susfs" fs/Makefile
+
       - name: install factory config + enable new features
         run: |
           cp factory_config.txt k/arch/arm64/configs/pipa_factory_defconfig
