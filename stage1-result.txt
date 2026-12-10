@@ -1,12 +1,21 @@
 === stage1 result ===
-Thu Dec 10 13:37:22 UTC 2026
+Thu Dec 10 13:58:36 UTC 2026
 
 ### vermagic
-NO_IMAGE_BUILT
+4.19.157-perf-g240e1d0a5f52+ SMP preempt mod_unload modversions aarch64
+4.19.157-perf-g240e1d0a5f52+
+--- expect: 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64 ---
+### metis symbols
+metis_viptask
+### pkg_stat symbols
+init_package_runtime
+init_task_runtime
+package_runtime
+update_pkg_load
+### glk symbols
+glk_freq_limit_walt
+### migt
+### kernel size
+-rw-r--r-- 1 runner runner 44414992 Dec 10 13:58 out/arch/arm64/boot/Image
 
 --- apply log tail ---
-2346:../drivers/kernelsu/sulog/event.c:81:11: error: implicit declaration of function 'ksu_ksu_strncpy_from_user_nofault' [-Werror,-Wimplicit-function-declaration]
-2361:make[3]: *** [../scripts/Makefile.build:339: drivers/kernelsu/ksu_main.o] Error 1
-2362:make[2]: *** [../scripts/Makefile.build:642: drivers/kernelsu] Error 2
-2363:make[1]: *** [/home/runner/work/pipa-kernel-build/pipa-kernel-build/k/Makefile:1216: drivers] Error 2
-2812:make: *** [Makefile:146: sub-make] Error 2
