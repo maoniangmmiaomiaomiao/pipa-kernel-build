@@ -1,12 +1,12 @@
 === stage1 result ===
-Thu Dec 10 13:17:19 UTC 2026
+Thu Dec 10 13:37:22 UTC 2026
 
 ### vermagic
 NO_IMAGE_BUILT
 
 --- apply log tail ---
-2302:../drivers/kernelsu/sulog/event.c:8:20: error: static declaration of 'ksu_strncpy_from_user_nofault' follows non-static declaration
-2316:make[3]: *** [../scripts/Makefile.build:339: drivers/kernelsu/ksu_main.o] Error 1
-2317:make[2]: *** [../scripts/Makefile.build:642: drivers/kernelsu] Error 2
-2318:make[1]: *** [/home/runner/work/pipa-kernel-build/pipa-kernel-build/k/Makefile:1216: drivers] Error 2
-2816:make: *** [Makefile:146: sub-make] Error 2
+2346:../drivers/kernelsu/sulog/event.c:81:11: error: implicit declaration of function 'ksu_ksu_strncpy_from_user_nofault' [-Werror,-Wimplicit-function-declaration]
+2361:make[3]: *** [../scripts/Makefile.build:339: drivers/kernelsu/ksu_main.o] Error 1
+2362:make[2]: *** [../scripts/Makefile.build:642: drivers/kernelsu] Error 2
+2363:make[1]: *** [/home/runner/work/pipa-kernel-build/pipa-kernel-build/k/Makefile:1216: drivers] Error 2
+2812:make: *** [Makefile:146: sub-make] Error 2
