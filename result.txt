@@ -1,4 +1,4 @@
-=== build 48608467212 · Thu Dec 10 17:52:41 UTC 2026 ===
+=== build 48610688542 · Thu Dec 10 18:09:52 UTC 2026 ===
 
 ##### 1. VERMAGIC #####
 NO_IMAGE
@@ -14,4 +14,6 @@ NO_MODULE_SYMVERS
 NO_IMAGE
 
 ### build errors
-27:BUILD_RC=2
+8627:../fs/notify/fdinfo.c:166:3: error: expected expression
+8630:../fs/notify/fdinfo.c:169:7: error: use of undeclared identifier 'mask'; did you mean 'mark'?
+8928:BUILD_RC=2
