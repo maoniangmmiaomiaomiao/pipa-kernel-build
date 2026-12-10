@@ -19,7 +19,7 @@ jobs:
       - name: deps
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 unzip wget zip zstd
+          sudo apt-get install -y --no-install-recommends bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 unzip wget zip zstd gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi
 
       - name: toolchain (proton-clang 20210522)
         run: |
@@ -27,6 +27,9 @@ jobs:
           wget -q https://github.com/kdrag0n/proton-clang/archive/refs/tags/20210522.zip
           unzip -q 20210522.zip
           ~/tc/proton-clang-20210522/bin/clang --version | head -3
+          echo '--- 32-bit compat toolchain ---'
+          which arm-linux-gnueabi-as arm-linux-gnueabi-ld arm-linux-gnueabi-elfedit || true
+          arm-linux-gnueabi-as --version 2>/dev/null | head -1
 
       - name: clone kernel tree
         run: |
