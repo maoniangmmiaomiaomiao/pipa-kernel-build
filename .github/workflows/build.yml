@@ -149,6 +149,9 @@ jobs:
         run: |
           cp factory_config.txt k/arch/arm64/configs/pipa_factory_defconfig
           cd k
+          # baseline 模式没跑 stage1，drivers/Kconfig 里不会有 kernelsu 这一行；
+          # 但如果 Kconfig 残留引用则兜底移除，避免 syncconfig 崩溃
+          sed -i '\|^source "drivers/kernelsu/Kconfig"$|d' drivers/Kconfig
           D=arch/arm64/configs/pipa_factory_defconfig
           sed -i 's|^CONFIG_LOCALVERSION=.*|CONFIG_LOCALVERSION="'"$KVER_SUFFIX"'"|' "$D"
           sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "$D"
