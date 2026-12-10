@@ -3185,14 +3185,15 @@ index 000000000..666e19c64
 +#define TRACE_INCLUDE_FILE migt_trace
 +#include <trace/define_trace.h>
 diff --git a/kernel/sched/Makefile b/kernel/sched/Makefile
-index 674201711..4e2fe7e90 100644
+index 674201711..beb3b99c4 100644
 --- a/kernel/sched/Makefile
 +++ b/kernel/sched/Makefile
-@@ -32,3 +32,4 @@ obj-$(CONFIG_MEMBARRIER) += membarrier.o
+@@ -32,3 +32,5 @@ obj-$(CONFIG_MEMBARRIER) += membarrier.o
  obj-$(CONFIG_CPU_ISOLATION) += isolation.o
  obj-$(CONFIG_SCHED_CORE_CTL) += core_ctl.o
  obj-$(CONFIG_PSI) += psi.o
 +obj-$(CONFIG_MIGT) += migt_sched.o
++obj-$(CONFIG_PACKAGE_RUNTIME_INFO) += glk_min.o
 diff --git a/kernel/sched/core.c b/kernel/sched/core.c
 index 417d7ffcc..cda0fb749 100644
 --- a/kernel/sched/core.c
@@ -3233,6 +3234,105 @@ index 417d7ffcc..cda0fb749 100644
  {
  	if (p && is_inherit_top_app(p)) {
  		p->inherit_top_app = 0;
+diff --git a/kernel/sched/glk_min.c b/kernel/sched/glk_min.c
+new file mode 100644
+index 000000000..b48b589e0
+--- /dev/null
++++ b/kernel/sched/glk_min.c
+@@ -0,0 +1,93 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * glk_min.c - minimal GLK / game-load accounting stubs for pipa 4.19 port
++ *
++ * The pipa OSS drop removes kernel/sched/glk.c while migt.c still references
++ * these symbols. Upstream glk.c depends on the SM8250 sched_cluster layout
++ * which differs in this tree, so instead of dragging the whole scheduler
++ * overlay in we provide behaviourally-equivalent minimal implementations:
++ *
++ *   glk_*_break()      - frequency-break hints are pure advisory flags. The
++ *                        mainline cpufreq hook that consumed them is absent
++ *                        here, and migt.c only toggles them around a boost
++ *                        window. Keeping the flag coherent is enough and is
++ *                        strictly safer than an out-of-tree cpufreq patch.
++ *   game_load_*()      - frame-load accounting feeds /proc/glk reporting only.
++ *                        No scheduler decision reads it, so accounting that
++ *                        never runs cannot change scheduling behaviour.
++ *
++ * Nothing here alters scheduling, frequency or task placement decisions.
++ */
++
++#include <linux/types.h>
++#include <linux/sched.h>
++#include <linux/kernel.h>
++#include <linux/export.h>
++#include <linux/init.h>
++#include <linux/cpufreq.h>
++
++#include <linux/pkg_stat.h>
++
++/* ---- frequency-break hints (advisory) ---- */
++static bool glk_force_maxfreq_break_flag;
++static bool glk_maxfreq_limit;
++static bool glk_minfreq_limit;
++static bool glk_fbreak_enable = true;
++
++void glk_force_maxfreq_break(bool val)
++{
++	glk_force_maxfreq_break_flag = val;
++}
++EXPORT_SYMBOL_GPL(glk_force_maxfreq_break);
++
++void glk_maxfreq_break(bool val)
++{
++	if (likely(glk_fbreak_enable))
++		glk_maxfreq_limit = !val;
++}
++EXPORT_SYMBOL_GPL(glk_maxfreq_break);
++
++void glk_minfreq_break(bool val)
++{
++	if (likely(glk_fbreak_enable))
++		glk_minfreq_limit = !val;
++}
++EXPORT_SYMBOL_GPL(glk_minfreq_break);
++
++int glk_enable(void)
++{
++	return 0;
++}
++EXPORT_SYMBOL_GPL(glk_enable);
++
++/* ---- frame-load accounting (reporting only) ---- */
++static bool game_load_has_init;
++
++void game_load_update(struct task_struct *task, u64 delta, int cpu)
++{
++	if (unlikely(!game_load_has_init))
++		return;
++	/* no per-cluster frame-load table in this tree: nothing to account */
++}
++EXPORT_SYMBOL_GPL(game_load_update);
++
++void game_load_history_update(u64 tick)
++{
++	if (unlikely(!game_load_has_init))
++		return;
++}
++EXPORT_SYMBOL_GPL(game_load_history_update);
++
++void game_load_reset(void)
++{
++	if (unlikely(!game_load_has_init))
++		return;
++}
++EXPORT_SYMBOL_GPL(game_load_reset);
++
++void game_load_init_stub(void)
++{
++	game_load_has_init = false;
++	pr_info("glk: frame-load accounting unavailable in this port, hints only\n");
++}
++late_initcall(game_load_init_stub);
 diff --git a/kernel/sched/migt_sched.c b/kernel/sched/migt_sched.c
 new file mode 100644
 index 000000000..b197bb502
