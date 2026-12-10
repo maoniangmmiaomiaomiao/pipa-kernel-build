@@ -98,8 +98,14 @@ jobs:
           export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
           MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC_COMPAT=arm-linux-gnueabi-gcc LD_COMPAT=arm-linux-gnueabi-ld"
           set +e
-          make $MAKE_ARGS -j$(nproc) 2>&1 | tail -200
-          echo "BUILD_RC=${PIPESTATUS[0]}"
+          make $MAKE_ARGS -j$(nproc) > ../build_full.log 2>&1
+          echo "BUILD_RC=$?"
+          echo "=== ERRORS (first 60) ==="
+          grep -nE 'error:|Error [0-9]|fatal error|undefined reference|No rule to make' ../build_full.log | head -60
+          echo "=== ERRORS (last 40) ==="
+          grep -nE 'error:|Error [0-9]|fatal error|undefined reference|No rule to make' ../build_full.log | tail -40
+          echo "=== TAIL 60 ==="
+          tail -60 ../build_full.log
           ls -l out/arch/arm64/boot/Image 2>/dev/null || echo "NO_IMAGE"
 
       - name: verify
@@ -129,7 +135,7 @@ jobs:
       - name: publish
         if: always()
         run: |
-          { echo "=== stage1 result ==="; date -u; echo; cat k/verify.txt 2>/dev/null; echo; echo "--- apply log tail ---"; tail -40 apply.log 2>/dev/null; } > stage1-result.txt
+          { echo "=== stage1 result ==="; date -u; echo; cat k/verify.txt 2>/dev/null; echo; echo "--- apply log tail ---"; grep -nE 'error:|Error [0-9]|fatal error|undefined reference' build_full.log 2>/dev/null | head -80; } > stage1-result.txt
           git config user.name "actions"; git config user.email "actions@github.com"
           git add stage1-result.txt; git commit -m "stage1 result [skip ci]" || echo nochange
           git push || echo pushfail
