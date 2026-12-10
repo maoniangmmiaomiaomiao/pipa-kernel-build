@@ -47,20 +47,6 @@ jobs:
           clang-10 --version || echo "NO_CLANG10"
           df -h /
 
-      - name: Prepare ccache
-        run: |
-          sudo mkdir -p /usr/lib/ccache
-          ccache --version | head -1
-          ccache -M 2G
-          ccache -z
-
-      - uses: actions/cache@v4
-        with:
-          path: ~/.ccache
-          key: pipa-419-ccache-${{ github.run_id }}
-          restore-keys: |
-            pipa-419-ccache-
-
       - name: Clone kernel
         run: |
           git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" k
@@ -174,14 +160,9 @@ jobs:
         run: |
           cd k
           export PATH="/usr/lib/llvm-10/bin:$PATH"
-          export CCACHE_DIR="$HOME/.ccache"
-          if command -v ccache >/dev/null 2>&1; then
-            CCWRAP="ccache clang-10"
-            echo "ccache: enabled"
-          else
-            CCWRAP="clang-10"
-            echo "ccache: MISSING, building without it"
-          fi
+          CCWRAP="$(command -v clang-10 || echo /usr/lib/llvm-10/bin/clang-10)"
+          echo "using CC=$CCWRAP"
+          "$CCWRAP" --version | head -1
           set +e
           make -j$(nproc) O=out ARCH=arm64 \
             CC="$CCWRAP" LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 \
