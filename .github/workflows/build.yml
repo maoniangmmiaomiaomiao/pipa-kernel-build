@@ -33,18 +33,35 @@ jobs:
                       /usr/share/swift /usr/local/share/chromium /usr/lib/chromium*
           df -h /
 
-      - name: Install deps + Clang 10
+      - name: Install deps + proton-clang
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq build-essential bc bison flex libssl-dev libncurses-dev \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
-            cpio wget xz-utils python3 python-is-python3 zip unzip zstd ccache \
+            cpio wget xz-utils python3 python-is-python3 zip unzip zstd \
             git curl gnupg lsb-release software-properties-common device-tree-compiler
-          wget -q https://apt.llvm.org/llvm-snapshot.gpg.key -O - | sudo apt-key add - 2>/dev/null || true
-          echo "deb http://apt.llvm.org/jammy/ llvm-toolchain-jammy-10 main" | sudo tee /etc/apt/sources.list.d/llvm10.list
-          sudo apt-get update -qq || true
-          sudo apt-get install -y -qq clang-10 lld-10 llvm-10 || echo "CLANG10_INSTALL_FAILED"
-          clang-10 --version || echo "NO_CLANG10"
+
+          TC="$HOME/tc"
+          mkdir -p "$TC" && cd "$TC"
+          echo "=== fetch proton-clang 20210522 ==="
+          for U in \
+            "https://github.com/kdrag0n/proton-clang/archive/refs/tags/20210522.tar.gz" \
+            "https://codeload.github.com/kdrag0n/proton-clang/tar.gz/refs/tags/20210522" ; do
+            if wget -q --tries=3 --timeout=60 -O pc.tar.gz "$U"; then
+              echo "downloaded from $U"; break
+            fi
+          done
+          tar xf pc.tar.gz
+          DIR=$(ls -d proton-clang-* | head -1)
+          mv "$DIR" proton-clang-20210522
+          export PATH="$TC/proton-clang-20210522/bin:$PATH"
+          echo "$TC/proton-clang-20210522/bin" >> "$GITHUB_PATH"
+
+          echo "=== toolchain probe ==="
+          clang --version | head -2
+          ld.lld --version | head -1
+          which clang aarch64-linux-gnu-gcc
+          ls "$TC/proton-clang-20210522/bin" | head -12
           df -h /
 
       - name: Clone kernel
@@ -141,14 +158,14 @@ jobs:
             grep -q "^CONFIG_$o=y" "$D" || echo "CONFIG_$o=y" >> "$D"
           done
 
-          export PATH="/usr/lib/llvm-10/bin:$PATH"
-          make O=out ARCH=arm64 CC=clang-10 LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 \
-               OBJCOPY=llvm-objcopy-10 OBJDUMP=llvm-objdump-10 STRIP=llvm-strip-10 \
+          export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
+          make O=out ARCH=arm64 CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+               OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
                CROSS_COMPILE=aarch64-linux-gnu- pipa_factory_defconfig 2>&1 | tail -10
           make O=out ARCH=arm64 olddefconfig 2>&1 | tail -5
 
           echo "=== 预生成 auto.conf（避免远端 ccache 缺失引发 syncconfig 崩溃）==="
-          make O=out ARCH=arm64 CC=clang-10 LD=ld.lld-10 \
+          make O=out ARCH=arm64 CC=clang LD=ld.lld \
                CROSS_COMPILE=aarch64-linux-gnu- prepare 2>&1 | tail -8 || true
 
           echo "=== 关键项核对 ==="
@@ -165,8 +182,8 @@ jobs:
           "$CCWRAP" --version | head -1
           set +e
           make -j$(nproc) O=out ARCH=arm64 \
-            CC="$CCWRAP" LD=ld.lld-10 AR=llvm-ar-10 NM=llvm-nm-10 \
-            OBJCOPY=llvm-objcopy-10 OBJDUMP=llvm-objdump-10 STRIP=llvm-strip-10 \
+            CC="$CCWRAP" LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
             CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             KCFLAGS='-Wno-error' > ../build.log 2>&1
           echo "BUILD_RC=$?" | tee -a ../build.log
