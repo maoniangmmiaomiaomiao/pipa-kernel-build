@@ -1,11 +1,13 @@
 name: build-pipa-stage1
 on: workflow_dispatch
+
 permissions:
   contents: write
+
 jobs:
   build:
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -24,48 +26,68 @@ jobs:
           mkdir -p ~/tc && cd ~/tc
           wget -q https://github.com/kdrag0n/proton-clang/archive/refs/tags/20210522.zip
           unzip -q 20210522.zip
-          ls
           ~/tc/proton-clang-20210522/bin/clang --version | head -3
 
       - name: clone kernel tree
         run: |
           git clone --depth=1 -b pipa-t-oss https://github.com/badnng/xiaomi_pipa_kernel.git k
-          cd k && echo "HEAD=$(git rev-parse --short=12 HEAD)" && grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
+          cd k && echo "HEAD=$(git rev-parse --short=12 HEAD)"
+          grep -E '^(VERSION|PATCHLEVEL|SUBLEVEL)' Makefile
 
-      - name: install factory config
+      - name: apply stage1 port
+        run: |
+          cd k
+          set +e
+          git apply --3way --whitespace=nowarn ../susfs/stage1.patch 2>&1 | tee ../apply.log
+          RC=${PIPESTATUS[0]}
+          echo "stage1_apply_rc=$RC"
+          set -e
+          if [ "$RC" != "0" ]; then
+            echo "=== fallback patch -p1 --fuzz=3 ==="
+            patch -p1 --forward --no-backup-if-mismatch --fuzz=3 < ../susfs/stage1.patch 2>&1 | tee -a ../apply.log
+          fi
+          echo "=== verify ported files ==="
+          ls -l drivers/mihw/*.c include/linux/pkg_stat.h kernel/sched/glk.c kernel/sched/pkg_core.c kernel/sched/pkg_interface.c kernel/sched/migt_sched.c
+          grep -n "glk.o pkg_core.o" kernel/sched/Makefile
+          grep -n "^bool is_top_app\|^void restore_inherit_top_app" kernel/sched/core.c
+          grep -n "extern int in_long_press" arch/arm64/kernel/smp.c
+
+      - name: clone SukiSU
+        run: |
+          for i in 1 2 3; do
+            rm -rf nova
+            if git clone --depth=1 -b builtin https://github.com/SukiSU-Ultra/SukiSU-Ultra.git nova 2>&1 | tail -2; then
+              [ -d nova/kernel ] && echo "CLONE_OK" && break
+            fi
+            echo "retry $i"; sleep 5
+          done
+          cd nova && echo "NOVA_HEAD=$(git rev-parse --short=12 HEAD)"
+
+      - name: wire SukiSU
+        run: |
+          cd k
+          ln -sfn "$GITHUB_WORKSPACE/nova/kernel" drivers/kernelsu
+          ls -l drivers/kernelsu/Kconfig || { echo "SYMLINK_BROKEN"; exit 1; }
+          grep -q 'kernelsu' drivers/Makefile || echo 'obj-$(CONFIG_KSU) += kernelsu/' >> drivers/Makefile
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || sed -i '/source "drivers\/energy_model\/Kconfig"/a\\nsource "drivers/kernelsu/Kconfig"' drivers/Kconfig
+          grep -n "kernelsu" drivers/Kconfig drivers/Makefile
+
+      - name: install factory config + enable new features
         run: |
           cp factory_config.txt k/arch/arm64/configs/pipa_factory_defconfig
           cd k
-          # 关键：让 LOCALVERSION 精确等于真机，且关掉 AUTO
           sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf-g240e1d0a5f52"/' arch/arm64/configs/pipa_factory_defconfig
           sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' arch/arm64/configs/pipa_factory_defconfig
-          grep -E "LOCALVERSION|MODVERSIONS|^CONFIG_PREEMPT=|^CONFIG_SMP=" arch/arm64/configs/pipa_factory_defconfig
-
-      - name: configure
-        run: |
-          cd k
           export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
           MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
-          make $MAKE_ARGS pipa_factory_defconfig 2>&1 | tail -20
-          # 用原厂 config 直接编译，不 olddefconfig，尽量保留全部选项；只补齐缺失符号
+          make $MAKE_ARGS pipa_factory_defconfig 2>&1 | tail -10
+          ./scripts/config --file out/.config \
+            -e MIHW -e MILLET -e MIGT -e MIGT_ENERGY_MODEL -e XIAOMI_METIS -e METIS_WALT -e PACKAGE_RUNTIME_INFO \
+            -e KSU -e KSU_SUSFS -e KPM -e KPROBES -e KRETPROBES
           make $MAKE_ARGS olddefconfig 2>&1 | tail -10
           echo "=== 关键项核对 ==="
-          grep -E "CONFIG_LOCALVERSION=|CONFIG_LOCALVERSION_AUTO|CONFIG_MODVERSIONS|CONFIG_PREEMPT=|CONFIG_SMP=|CONFIG_MODULE_UNLOAD" out/.config
-          echo "=== 被丢弃的原厂选项（可能导致功能差异）==="
-          python3 - <<'PY'
-          import re
-          fac = set()
-          for line in open('arch/arm64/configs/pipa_factory_defconfig'):
-              line=line.strip()
-              if line.startswith('CONFIG_'): fac.add(line.split('=')[0].split(' ')[0])
-          got = set()
-          for line in open('out/.config'):
-              line=line.strip()
-              if line.startswith('CONFIG_'): got.add(line.split('=')[0].split(' ')[0])
-          lost = sorted(fac-got)
-          print("factory_syms=%d  built_syms=%d  lost=%d" % (len(fac),len(got),len(lost)))
-          for s in lost[:80]: print("LOST", s)
-          PY
+          grep -E "^CONFIG_(MIHW|MILLET|MIGT|XIAOMI_METIS|METIS_WALT|PACKAGE_RUNTIME_INFO|KSU|KSU_SUSFS|KPM|LOCALVERSION)=" out/.config
+          grep -E "^CONFIG_LOCALVERSION_AUTO" out/.config || echo "AUTO off"
 
       - name: build
         run: |
@@ -73,43 +95,48 @@ jobs:
           export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
           MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
           set +e
-          make $MAKE_ARGS -j$(nproc) 2>&1 | tail -120
+          make $MAKE_ARGS -j$(nproc) 2>&1 | tail -200
           echo "BUILD_RC=${PIPESTATUS[0]}"
           ls -l out/arch/arm64/boot/Image 2>/dev/null || echo "NO_IMAGE"
 
-      - name: verify vermagic
+      - name: verify
         run: |
           cd k
           {
-          echo "### vermagic verification"
+          echo "### vermagic"
           if [ -f out/arch/arm64/boot/Image ]; then
-            # 从 Image 里搜 vermagic 字符串
-            strings -a out/arch/arm64/boot/Image 2>/dev/null | grep -E "^4\.19\.157" | head -5
-            echo "--- expect ---"
-            echo "4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64"
+            strings -a out/arch/arm64/boot/Image | grep -E "^4\.19\.157" | head -3
+            echo "--- expect: 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64 ---"
+            echo "### metis symbols"
+            strings -a out/arch/arm64/boot/Image | grep -oE "metis_[a-z_]+" | sort -u | head -15
+            echo "### pkg_stat symbols"
+            strings -a out/arch/arm64/boot/Image | grep -oE "(update_pkg_load|init_package_runtime|init_task_runtime|package_runtime)" | sort -u
+            echo "### glk symbols"
+            strings -a out/arch/arm64/boot/Image | grep -oE "(game_load_update|glk_maxfreq_break|glk_freq_limit_walt)" | sort -u
+            echo "### migt"
+            strings -a out/arch/arm64/boot/Image | grep -oE "(migt_enable|migt_monitor_init|migt_hook)" | sort -u
+            echo "### kernel size"
+            ls -l out/arch/arm64/boot/Image
           else
             echo "NO_IMAGE_BUILT"
           fi
-          echo "### module vermagic sample"
-          find out -name '*.ko' | head -1 | xargs -r -I{} sh -c 'strings -a {} | grep -m1 "^4\.19\.157"'
           } > verify.txt 2>&1
           cat verify.txt
 
-      - name: publish result
+      - name: publish
         if: always()
         run: |
-          { echo "=== stage1 run ==="; date -u; echo; cat k/verify.txt 2>/dev/null; echo; echo "--- config diff summary ---"; grep -cE '^CONFIG_' k/out/.config 2>/dev/null; } > stage1-result.txt
-          git config user.email ci@local; git config user.name ci
+          { echo "=== stage1 result ==="; date -u; echo; cat k/verify.txt 2>/dev/null; echo; echo "--- apply log tail ---"; tail -40 apply.log 2>/dev/null; } > stage1-result.txt
+          git config user.name "actions"; git config user.email "actions@github.com"
           git add stage1-result.txt; git commit -m "stage1 result [skip ci]" || echo nochange
-          git push origin HEAD:main || echo PUSH_FAIL
+          git push || echo pushfail
 
-      - name: upload image
+      - uses: actions/upload-artifact@v4
         if: always()
-        uses: actions/upload-artifact@v4
         with:
           name: stage1-image
           path: |
             k/out/arch/arm64/boot/Image
             k/verify.txt
-          retention-days: 14
-          if-no-files-found: warn
+            stage1-result.txt
+          retention-days: 7
