@@ -1,19 +1,125 @@
-=== build 48610688542 · Thu Dec 10 18:09:52 UTC 2026 ===
+=== build 48615259023 · Thu Dec 10 18:42:34 UTC 2026 ===
 
 ##### 1. VERMAGIC #####
-NO_IMAGE
+got     : 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
+expected: 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
+VERMAGIC_EXACT_MATCH_OK
 
 ##### 2. Xiaomi private symbols #####
+  OK   is_top_app
+  OK   set_inherit_top_app
+  OK   game_load_update
+  OK   glk_maxfreq_break
+  OK   game_load_reset
+  OK   migt_enable
+  OK   migt_monitor_init
+  OK   update_pkg_load
+  MISS init_package_runtime
+  MISS metis_viptask
 
 ##### 3. KSU / SUSFS / KPM #####
+  OK   ksu_handle_sys_reboot
+  OK   ksu_handle_umount
+  OK   susfs_init
+  OK   ksu_handle_execveat
 
 ##### 4. CRC 对比（1105 个内核导出符号 vs 原厂 43 模块）#####
-NO_MODULE_SYMVERS
+new kernel exports : 12515 symbols
+factory needs      : 1105 symbols
 
-##### 5. 内核尺寸 #####
-NO_IMAGE
+==============================================================
+VERDICT: FAIL — 5 missing, 660 CRC mismatch
+==============================================================
+
+### MISSING SYMBOLS (5) — kernel does not export them:
+  - cdev_tevent_add_int
+  - cdev_tevent_add_str
+  - cdev_tevent_alloc
+  - cdev_tevent_destroy
+  - cdev_tevent_write
+
+### CRC MISMATCH (660) — symbol exists but ABI differs:
+  ! PDE_DATA: want d38b07a3, got 6b41f35d
+  ! __alloc_pages_nodemask: want 96e7c05b, got 21afd88c
+  ! __alloc_skb: want a3eed096, got 0cc1892b
+  ! __blockdev_direct_IO: want df4e6cff, got 5b1974a1
+  ! __bread_gfp: want 6dd789ac, got 2ee0007f
+  ! __brelse: want ebf750f8, got 53387cfc
+  ! __cfg80211_alloc_event_skb: want 8fcc1ad1, got 2248b215
+  ! __cfg80211_alloc_reply_skb: want a4561f41, got 89b0db89
+  ! __cfg80211_send_event_skb: want a1027beb, got 61c353cb
+  ! __class_create: want b3f0b484, got 5b813e87
+  ! __class_register: want 0009f521, got 3d92b17a
+  ! __dev_kfree_skb_any: want b0e7a413, got a6248f98
+  ! __devm_regmap_init: want 22efc321, got e2a751cd
+  ! __devm_regmap_init_i2c: want a1064050, got ac236833
+  ! __dynamic_dev_dbg: want 3340fb93, got b77790ae
+  ! __free_pages: want 3a559ba8, got 2f6ad265
+  ! __getblk_gfp: want c0f794cf, got df6e2028
+  ! __init_rwsem: want 612f24c5, got cbf14a99
+  ! __insert_inode_hash: want c3fa8466, got 5686f6e0
+  ! __irq_domain_add: want 6e67ed8b, got 5f3e8c35
+  ! __lock_buffer: want 640716dc, got e1bf7f20
+  ! __mark_inode_dirty: want d0243925, got 701b20e6
+  ! __napi_schedule: want cd286d7c, got ac61be77
+  ! __netdev_alloc_skb: want 98b47020, got d898ab28
+  ! __netlink_kernel_create: want 946051e2, got 363f4726
+  ! __nlmsg_put: want de46a53a, got 25814076
+  ! __platform_driver_register: want 11036c2e, got 8791bda4
+  ! __pm_relax: want 6a2e0f24, got e1ac9f45
+  ! __pm_runtime_disable: want 672b6aa2, got 4aba8c63
+  ! __pm_runtime_resume: want 773cfa06, got 6a88c15c
+  ! __pm_runtime_set_status: want 67090108, got 318683de
+  ! __pm_runtime_suspend: want 736ab565, got 8309ee80
+  ! __pm_runtime_use_autosuspend: want fd50fd23, got 75d3dbca
+  ! __pm_stay_awake: want 8d4cd0ad, got 57093d9a
+  ! __pskb_pull_tail: want 741c3245, got 6cfb295a
+  ! __put_page: want ffc046cc, got 17d890e5
+  ! __put_task_struct: want aebe9d41, got 674f6d28
+  ! __register_rpmsg_driver: want 3bc633e1, got c71236c7
+  ! __regmap_init: want 6f867d74, got c6390226
+  ! __remove_inode_hash: want 6a12395c, got 0ab41d9f
+  ! __skb_get_hash: want b2c9ede7, got 467ce8df
+  ! __skb_gso_segment: want 3e8c29fa, got afeea9e7
+  ! __video_register_device: want 231973f3, got 14cb9874
+  ! _dev_crit: want bb3df693, got fce4a2b4
+  ! _dev_err: want 030929e4, got 6a0a7ec6
+  ! _dev_info: want 45475529, got c011bfff
+  ! _dev_warn: want 0190c5c5, got fd891c57
+  ! alloc_netdev_mqs: want 60d42cdc, got b7c93a99
+  ! arch_setup_dma_ops: want 66060d83, got 180f7422
+  ! block_write_full_page: want 763553d5, got b96ff35a
+  ! blocking_notifier_call_chain: want 08039741, got f7a9a934
+  ! blocking_notifier_chain_register: want 42330c23, got 44fe7763
+  ! blocking_notifier_chain_unregister: want 5faaa1a8, got 9b9be25d
+  ! bus_register: want b480f524, got e438389a
+  ! bus_unregister: want a81fdae3, got b2bccedf
+  ! cdev_add: want c4ed5538, got e2b9d407
+  ! cdev_del: want 92bf2582, got 7528167b
+  ! cdev_init: want fa80711f, got 00fbc4cd
+  ! cfg80211_ch_switch_notify: want 528d3926, got a2908a62
+  ! cfg80211_connect_done: want 29fd84b4, got 457e3453
+  ! cfg80211_del_sta_sinfo: want f26448c7, got bb3e113d
+  ! cfg80211_disconnected: want fc706ea0, got cf894173
+  ! cfg80211_external_auth_request: want e77777ad, got 98a509c1
+  ! cfg80211_ft_event: want a22f53bf, got 147580dd
+  ! cfg80211_get_bss: want ea5d056f, got 90d0ed8a
+  ! cfg80211_gtk_rekey_notify: want 653b5222, got fc0ca4ef
+  ! cfg80211_inform_bss_frame_data: want e92c5602, got 6298b204
+  ! cfg80211_mgmt_tx_status: want ce27e8f4, got adda452c
+  ! cfg80211_michael_mic_failure: want 9b373a71, got f36f17db
+  ! cfg80211_new_sta: want 1af55147, got bbcd62e7
+  ! cfg80211_pmksa_candidate_notify: want e23efc50, got 9a99b735
+  ! cfg80211_put_bss: want 8ef30b7c, got ae6da721
+  ! cfg80211_ready_on_channel: want 3259e82e, got d6a61898
+  ! cfg80211_remain_on_channel_expired: want 869a0d21, got 6017576b
+  ! cfg80211_roamed: want 9116c5a2, got a4b46d61
+  ! cfg80211_rx_mgmt: want 133a8dd1, got f2568df3
+  ! cfg80211_rx_unprot_mlme_mgmt: want 5576f673, got b52ff90f
+  ! cfg80211_scan_done: want 407d0984, got db52110a
+  ! cfg80211_sched_scan_results: want fe42c997, got 54ac8169
+  ! cfg80211_stop_iface: want 57bd2d24, got f1015a04
+  ... and 580 more
 
 ### build errors
-8627:../fs/notify/fdinfo.c:166:3: error: expected expression
-8630:../fs/notify/fdinfo.c:169:7: error: use of undeclared identifier 'mask'; did you mean 'mark'?
-8928:BUILD_RC=2
+54085:BUILD_RC=0
