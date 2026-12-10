@@ -11,6 +11,10 @@ on:
         description: "Enable KPM"
         type: boolean
         default: true
+      enable_susfs:
+        description: "Enable SUSFS (tree already contains fs/susfs.c v1.5.7)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -20,7 +24,7 @@ env:
   KERNEL_BRANCH: android15-lineage22-mod
   AK3_REPO: https://github.com/liyafe1997/AnyKernel3.git
   AK3_BRANCH: kona
-  NOVA_REPO: https://github.com/SukiSU-Nova/SukiSU-Nova.git
+  NOVA_SETUP: https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/builtin/kernel/setup.sh
   NOVA_REF: builtin
   KPM_VERSION: "0.12.0"
 
@@ -71,10 +75,18 @@ jobs:
       - name: Integrate SukiSU Nova (builtin)
         run: |
           cd k
-          curl -LSs "$NOVA_REPO/raw/$NOVA_REF/kernel/setup.sh" | bash -s "$NOVA_REF"
+          curl -LSsf "$NOVA_SETUP" -o /tmp/nova_setup.sh
+          head -3 /tmp/nova_setup.sh
+          grep -q 'GKI_ROOT' /tmp/nova_setup.sh || { echo "NOT_A_SCRIPT"; exit 1; }
+          sh /tmp/nova_setup.sh "$NOVA_REF"
           echo "=== Nova tree ==="
-          ls -d KernelSU* kernelsu* 2>/dev/null || true
-          grep -m1 "KSU_VERSION\|KERNEL_SU_VERSION" $(find . -name 'version.h' -path '*[Kk]ernel[Ss][Uu]*' | head -1) 2>/dev/null || true
+          ls -ld KernelSU drivers/kernelsu
+          echo "=== drivers/Makefile 尾部 ==="
+          tail -3 drivers/Makefile
+          echo "=== drivers/Kconfig 含 kernelsu ==="
+          grep -n kernelsu drivers/Kconfig
+          echo "=== version ==="
+          grep -rhm1 "KSU_VERSION\|KERNEL_SU_VERSION" KernelSU/kernel/*.h KernelSU/kernel/include/*.h 2>/dev/null | head -3
 
       - name: Inject Nova 4.19 hooks
         run: python3 scripts/apply_nova_hooks.py "$PWD/k"
@@ -102,6 +114,7 @@ jobs:
             -d KSU_SUSFS_SPOOF_UNAME -d KSU_SUSFS_ENABLE_LOG -d KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
             -d KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -d KSU_SUSFS_OPEN_REDIRECT -d KSU_SUSFS_SUS_MAP \
             -d KSU_SUSFS_PRIORITY_UID_FILTER \
+            -e THREAD_INFO_IN_TASK \
             -e KALLSYMS -e KALLSYMS_ALL \
             --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
             -e PERF_CRITICAL_RT_TASK -e SF_BINDER -e OVERLAY_FS -d DEBUG_FS \
@@ -118,9 +131,26 @@ jobs:
             scripts/config --file out/.config -d KPM
           fi
 
+          if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+            echo "[+] SUSFS: ON"
+            scripts/config --file out/.config \
+              -e KSU_SUSFS -e KSU_SUSFS_SUS_PATH -e KSU_SUSFS_SUS_MOUNT -e KSU_SUSFS_SUS_KSTAT \
+              -e KSU_SUSFS_SPOOF_UNAME -e KSU_SUSFS_ENABLE_LOG -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -e KSU_SUSFS_OPEN_REDIRECT -e KSU_SUSFS_SUS_MAP \
+              -e KSU_SUSFS_PRIORITY_UID_FILTER
+          else
+            echo "[+] SUSFS: OFF (native Nova hide stack only)"
+          fi
+
+          echo "=== SUSFS 源文件自检 ==="
+          ls -l fs/susfs.c include/linux/susfs.h include/linux/susfs_def.h 2>/dev/null || echo "SUSFS_SOURCES_MISSING"
+          grep -m1 'SUSFS_VERSION' include/linux/susfs.h 2>/dev/null || true
+
           make $MAKE_ARGS olddefconfig
           echo "=== 关键开关 ==="
-          grep -E "^CONFIG_(KSU|KPM|KALLSYMS|XIAOMI_MIUI|MODVERSIONS|LOCALVERSION|QCA_CLD_WLAN|EXFAT_FS)=" out/.config
+          grep -E "^CONFIG_(KSU|KPM|KALLSYMS|KALLSYMS_ALL|XIAOMI_MIUI|MODVERSIONS|LOCALVERSION|QCA_CLD_WLAN|EXFAT_FS|THREAD_INFO_IN_TASK)=" out/.config
+          echo "=== SUSFS 开关 ==="
+          grep -E "^CONFIG_KSU_SUSFS" out/.config || echo "(none)"
           echo "=== 确认无 vendor .ko 依赖：MODULES 与 built-in 驱动 ==="
           grep -cE "^CONFIG_.*=m$" out/.config || true
 
