@@ -78,6 +78,14 @@ jobs:
           sed -i 's|^#include <linux/static_call.h>|/* #include <linux/static_call.h> - 5.10+ only, unused on 4.19 */|' drivers/kernelsu/kernel_includes.h
           grep -n "static_call" drivers/kernelsu/kernel_includes.h || echo "OK_REMOVED"
 
+      - name: KSU 4.19 compatibility patches
+        run: |
+          cd k
+          python3 ../susfs/patch_ksu_419.py
+          echo "=== verify ==="
+          grep -n "VERIFY_WRITE" drivers/kernelsu/extension/kpm/kpm.c | head -2
+          grep -n "ksu_strncpy_from_user_nofault" drivers/kernelsu/sulog/event.c | head -2
+
       - name: apply SUSFS patch
         run: |
           cd k
