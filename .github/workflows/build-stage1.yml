@@ -82,7 +82,7 @@ jobs:
           sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-perf-g240e1d0a5f52"/' arch/arm64/configs/pipa_factory_defconfig
           sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' arch/arm64/configs/pipa_factory_defconfig
           export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
-          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC_COMPAT=arm-linux-gnueabi-gcc LD_COMPAT=arm-linux-gnueabi-ld"
           make $MAKE_ARGS pipa_factory_defconfig 2>&1 | tail -10
           ./scripts/config --file out/.config \
             -e MIHW -e MILLET -e MIGT -e MIGT_ENERGY_MODEL -e XIAOMI_METIS -e METIS_WALT -e PACKAGE_RUNTIME_INFO \
@@ -96,7 +96,7 @@ jobs:
         run: |
           cd k
           export PATH="$HOME/tc/proton-clang-20210522/bin:$PATH"
-          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"
+          MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CC_COMPAT=arm-linux-gnueabi-gcc LD_COMPAT=arm-linux-gnueabi-ld"
           set +e
           make $MAKE_ARGS -j$(nproc) 2>&1 | tail -200
           echo "BUILD_RC=${PIPESTATUS[0]}"
