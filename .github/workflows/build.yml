@@ -140,7 +140,6 @@ jobs:
           grep -n "susfs" fs/Makefile
 
       - name: Run 4.19 compat fixer
-        if: ${{ !inputs.baseline }}
         run: |
           cd k
           python3 ../susfs/fix_419.py . || echo "FIX419_NONFATAL"
