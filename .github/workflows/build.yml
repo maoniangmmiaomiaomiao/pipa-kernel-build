@@ -97,6 +97,11 @@ jobs:
           # 伪装内核 SUBLEVEL 4.19.325 -> 4.19.157（匹配原厂 uname -r）
           sed -i 's/^SUBLEVEL = 325$/SUBLEVEL = 157/' Makefile
           grep -E "^SUBLEVEL" Makefile
+          # 关键：禁用 setlocalversion 的 "+" 追加（因工作区被 sed 改动）
+          printf '#!/bin/sh\nexit 0\n' > scripts/setlocalversion
+          chmod +x scripts/setlocalversion
+          echo "=== setlocalversion 已置空 ==="
+          cat scripts/setlocalversion
           GIT_COMMIT_ID=$(git rev-parse --short=8 HEAD)
           echo "GIT_COMMIT_ID=$GIT_COMMIT_ID" >> "$GITHUB_ENV"
 
