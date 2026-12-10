@@ -181,9 +181,19 @@ jobs:
       - name: publish
         if: always()
         run: |
-          { echo "=== stage1 result ==="; date -u; echo; cat k/verify.txt 2>/dev/null; echo; echo "### vermagic raw"; strings -a k/out/arch/arm64/boot/Image | grep -E '^4\.19\.157' | head -3
-echo "### suspect symbols"; grep -E ' (migt_enable|migt_monitor_init|glk_maxfreq_break|update_pkg_load)' k/out/System.map 2>/dev/null | head -8
-echo "--- apply log tail ---"; grep -nE 'error:|Error [0-9]|fatal error|undefined reference' build_full.log 2>/dev/null | head -80; } > stage1-result.txt
+          {
+            echo "=== stage1 result ==="
+            date -u
+            echo
+            cat k/verify.txt 2>/dev/null
+            echo
+            echo "### vermagic raw"
+            strings -a k/out/arch/arm64/boot/Image 2>/dev/null | grep -E '^4\.19\.157' | head -3
+            echo "### suspect symbols"
+            grep -E ' (migt_enable|migt_monitor_init|glk_maxfreq_break|update_pkg_load)' k/out/System.map 2>/dev/null | head -8
+            echo "--- errors ---"
+            grep -nE 'error:|Error [0-9]|fatal error|undefined reference' build_full.log 2>/dev/null | head -80
+          } > stage1-result.txt
           git config user.name "actions"; git config user.email "actions@github.com"
           git add stage1-result.txt; git commit -m "stage1 result [skip ci]" || echo nochange
           git push || echo pushfail
