@@ -293,8 +293,39 @@ jobs:
             v=$(grep -E "^CONFIG_$d=" out/.config | head -1)
             printf "  %-34s %s\n" "$d" "${v:-未设置}"
           done
-          } > ../verify.txt
+          } > ../verify.txt 2>&1
           cat ../verify.txt
+
+          # ---- 硬断言：必须在重定向外，否则失败诊断会被吞进 verify.txt ----
+          echo "=== 开机关键项硬断言（与原厂比对）==="
+          fail=0
+          chk() {
+            got=$(grep -E "^CONFIG_$1=" out/.config | cut -d= -f2 | head -1)
+            if [ "$got" != "$2" ]; then
+              echo "MISMATCH $1: 期望=$2 实际=${got:-<未设置>}" >&2
+              fail=1
+            else
+              echo "  OK  $1 = $got"
+            fi
+          }
+          chk ARM64_VA_BITS 39
+          chk ARM64_PA_BITS 48
+          chk ARM64_4K_PAGES y
+          chk THREAD_INFO_IN_TASK y
+          chk MODVERSIONS y
+          chk KPROBES y
+          chk KPROBE_EVENTS y
+          if grep -qE '^CONFIG_MODULE_SIG=y' out/.config; then
+            echo "MISMATCH MODULE_SIG: 必须关闭（否则原厂 45 个 .ko 全部拒载）" >&2
+            fail=1
+          else
+            echo "  OK  MODULE_SIG 关闭"
+          fi
+          if [ "$fail" = "1" ]; then
+            echo "FATAL: 开机关键项与原厂不一致，终止" >&2
+            exit 1
+          fi
+          echo "=== 全部通过 ==="
 
       - name: Package AnyKernel3
         run: |
