@@ -45,3 +45,32 @@
 ## 调用者
 `audio_machine_kona.ko`、`audio_q6.ko`、`audio_aw882xx.ko` 三个音频模块
 undef 引用这 5 个符号 → 缺则加载失败 → 平板无声。
+
+## 实现选择：用开源源码，不用逆向重写
+
+逆向只用来**确认真身与符号语义**。最终集成的是 AOSP 树同实现源码
+（`mondrian-development/android_kernel_xiaomi_mondrian` 的
+`drivers/staging/miev/`，`MODULE_AUTHOR: huangqibo@xiaomi.com`）：
+
+- 5 个函数签名与原厂逐一吻合（`struct misight_mievent *`、`long value`、
+  `const char *value`、`EXPORT_SYMBOL_GPL`）。
+- 内部实现是链表 + 全局 `jsonstr_size`，与原厂 4.19 的 `char buf[0xfe0]`
+  连续缓冲 + 72 字节槽位池**不是同一代**。
+- 差异只影响日志内容在并发下的完整性（`jsonstr_size` 非原子），
+  不影响音频模块的加载与功能 —— 音频侧只用 alloc/add/write/destroy
+  这套语义。
+
+### 4.19 兼容性核对
+| API | 4.19 | 结论 |
+|---|---|---|
+| `class_create(THIS_MODULE, NAME)` | 双参数 | 一致 |
+| `device_create(cls,parent,devt,drvdata,fmt,...)` | 同 | 一致 |
+| `kfifo_alloc/in/out/avail/to_user` | 有 | 一致 |
+
+### 两处改动
+1. `midevice.c` 补 `EXPORT_SYMBOL_GPL(write_kbuf)`（原文件未导出）。
+2. `config` 加 `CONFIG_MIEV=y`（内建，避免模块自身加载顺序问题）。
+
+### 音频模块 license
+`audio_machine_kona.ko` / `audio_q6.ko` / `audio_aw882xx.ko` 均为
+`license=GPL v2`，`EXPORT_SYMBOL_GPL` 不构成阻碍。
