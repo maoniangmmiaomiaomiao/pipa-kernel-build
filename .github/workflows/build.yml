@@ -119,6 +119,8 @@ jobs:
           sed -i '/staging\/miev\/Kconfig/d' k/drivers/staging/Kconfig
           sed -i '/^endif # STAGING/i source "drivers/staging/miev/Kconfig"\n' k/drivers/staging/Kconfig
           sed -i '/^obj-$(CONFIG_MIEV)/d' k/drivers/staging/Makefile
+          # 原文件末尾可能没有换行符，直接 >> 会把新规则接到上一行后面
+          [ -n "$(tail -c1 k/drivers/staging/Makefile)" ] && echo >> k/drivers/staging/Makefile
           printf 'obj-$(CONFIG_MIEV)\t\t+= miev/\n' >> k/drivers/staging/Makefile
           echo "=== staging/Kconfig 尾部 ==="; tail -4 k/drivers/staging/Kconfig
           echo "=== staging/Makefile 尾部 ==="; tail -3 k/drivers/staging/Makefile
