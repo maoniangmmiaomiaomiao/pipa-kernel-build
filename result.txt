@@ -1,65 +1,63 @@
-=== build Fri Dec 11 01:32:41 UTC 2026 ===
+=== build Fri Dec 11 06:21:18 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 53264080 Dec 11 01:32 out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 53264080 Dec 11 06:21 out/arch/arm64/boot/Image
 out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-banner: 4.19.157-perf-g240e1d0a5f52 (runner@runnervm986ps) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PR
+banner: 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PR
 vermagic: 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 has_modversions: True
 size: 53264080
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号（System.map 精确校验）#####
-System.map 符号总数: 152213
+System.map 符号总数: 152282
 Image 大小: 53264080
 
---- KSU 核心钩子 ---
-  OK    ksu_handle_execveat                          @ 0xffffff80112133cc
-  OK    ksu_handle_faccessat                         @ 0xffffff8011212efc
-  OK    ksu_handle_stat                              @ 0xffffff8011213098
-  OK    ksu_handle_vfs_fstat                         @ 0xffffff8011214c24
-  OK    ksu_handle_umount                            @ 0xffffff8011212bcc
-  OK    ksu_handle_sys_reboot                        @ 0xffffff8011211b58
-  MISS  ksu_handle_setresuid                        
-  OK    __ksu_is_allow_uid_for_current               @ 0xffffff801120f198
-  MISS  ksu_is_init_rc_hook_enabled                 
-  OK    ksu_su_compat_enabled                        @ 0xffffff8013010715
-  MISS  ksu_handle_input_hook                       
-  MISS  ksu_susfs_is_allowed_path                   
+--- KSU 核心 ---
+  OK    ksu_handle_umount                            @ 0xffffff801121a1ec
+  OK    ksu_handle_input                             前缀匹配 1 个, 例: ksu_handle_input_handle_event
+  OK    ksu_supercall_handle_ioctl                   @ 0xffffff8011218e90
+  OK    ksu_install_fd                               @ 0xffffff8011218fbc
+  OK    ksu_set_app_profile                          @ 0xffffff8011215f08
+  OK    ksu_extension_apply_forced                   @ 0xffffff8011211e1c
+  OK    ksu_extension_register_all                   @ 0xffffff8012a62fac
+  OK    ksu_sulog                                    前缀匹配 19 个, 例: ksu_sulog_emit_pending
+  OK    ksu_driver_su                                (Image 字符串命中)
 
 --- SUSFS v2.x ---
-  MISS  susfs_init                                  
+  OK    susfs_init                                   @ 0xffffff80102fad90
   MISS  susfs_set_enabled                           
-  MISS  susfs_add_sus_path                          
-  MISS  susfs_add_sus_path_loop                     
-  MISS  susfs_sus_kstat_spoof_generic_fillattr      
-  MISS  susfs_is_inode_sus_kstat                    
-  MISS  susfs_start_sdcard_monitor_fn               
+  OK    susfs_add_sus_path                           @ 0xffffff80102f6930
+  OK    susfs_add_sus_path_loop                      @ 0xffffff80102f6c18
+  OK    susfs_sus_kstat_spoof_generic_fillattr       @ 0xffffff80102f7d68
+  OK    susfs_is_inode_sus_kstat                     @ 0xffffff8010085808
+  OK    susfs_start_sdcard_monitor_fn                @ 0xffffff80102fa918
   MISS  susfs_set_priority_uid_filter               
   MISS  susfs_parse_priority_app_strings            
 
 --- KPM ---
-  MISS  kpm_                                        
-  MISS  kpatch                                      
+  OK    kpm_control                                  (Image 字符串命中)
+  OK    kpm_load_module_path                         (Image 字符串命中)
+  OK    kpm_unload_module                            (Image 字符串命中)
+  OK    kpm_version                                  (Image 字符串命中)
 
 --- 小米私有 ---
-  OK    migt_enable                                  @ 0xffffff8011204684
-  OK    migt_monitor_init                            @ 0xffffff80101493a8
-  OK    game_load_update                             @ 0xffffff801014a1f8
-  OK    glk_maxfreq_break                            @ 0xffffff801014a590
-  OK    update_pkg_load                              @ 0xffffff8010146ad4
-  OK    is_top_app                                   @ 0xffffff8010105038
-  MISS  mi_sched_enable                             
+  OK    migt_enable                                  @ 0xffffff801120b990
+  OK    migt_monitor_init                            @ 0xffffff801014846c
+  OK    game_load_update                             @ 0xffffff80101492bc
+  OK    glk_maxfreq_break                            @ 0xffffff8010149654
+  OK    update_pkg_load                              @ 0xffffff8010145b98
+  OK    is_top_app                                   @ 0xffffff8010106100
   OK    walt_rotation_enable                         前缀匹配 1 个, 例: walt_rotation_enabled
 
-SYMBOLS_INCOMPLETE (15 缺失)
+SYMBOLS_OK
 
 ##### 4. dtb #####
--rw-r--r-- 1 runner runner 1633501 Dec 11 01:32 out/arch/arm64/boot/dtb
+-rw-r--r-- 1 runner runner 1633501 Dec 11 06:21 out/arch/arm64/boot/dtb
 
 ##### 5. 是否残留 .ko 依赖 #####
-built-in 驱动数（=y）: 1902
+built-in 驱动数（=y）: 1912
 模块驱动数（=m）: 11
 
 ##### 6. 开机关键 config（必须与原厂一致）#####
@@ -79,10 +77,17 @@ built-in 驱动数（=y）: 1902
   MODULE_SIG_FORCE               未设置
   MODULE_FORCE_LOAD              未设置
 
-##### 7. 触摸 / 音频 / WLAN 驱动内建检查 #####
-  NT36532_HOSTDL_SPI             未设置
-  SND_SOC_WCD938X                未设置
-  SND_SOC_WSA881X                未设置
-  SND_SOC_BOLERO                 未设置
-  QCA_CLD_WLAN                   CONFIG_QCA_CLD_WLAN=y
-  EXFAT_FS                       CONFIG_EXFAT_FS=y
+##### 7. 触摸 / 音频 / WLAN 驱动内建检查（按产物验证，不信 config 文本）#####
+  wcd938x                        OK (123)
+  wsa881x                        OK (73)
+  bolero                         OK (83)
+  swr_dmic                       OK (8)
+  nt36532                        OK (17)
+  novatek                        OK (27)
+  qca_cld                        OK (3)
+  exfat                          OK (63)
+
+##### 8. 触摸 config 真名核对 #####
+  TOUCHSCREEN_NT36532_HOSTDL_SPI     CONFIG_TOUCHSCREEN_NT36532_HOSTDL_SPI=y
+  TOUCHSCREEN_XIAOMI_TOUCHFEATURE    CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE=y
+  ARCH_KONA                          CONFIG_ARCH_KONA=y
