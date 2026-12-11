@@ -209,8 +209,8 @@ jobs:
             echo "##### 2. vermagic #####"
             python3 ../scripts/check_vermagic.py out/arch/arm64/boot/Image
             echo
-            echo "##### 3. KSU / SUSFS / KPM / 小米私有符号 #####"
-            python3 ../scripts/check_symbols.py out/arch/arm64/boot/Image
+            echo "##### 3. KSU / SUSFS / KPM / 小米私有符号（System.map 精确校验）#####"
+            python3 ../scripts/check_symbols.py out/System.map out/arch/arm64/boot/Image
             echo
             echo "##### 4. dtb #####"
             ls -l out/arch/arm64/boot/dtb
@@ -218,6 +218,22 @@ jobs:
             echo "##### 5. 是否残留 .ko 依赖 #####"
             echo "built-in 驱动数（=y）: $(grep -cE '^CONFIG_.*=y$' out/.config)"
             echo "模块驱动数（=m）: $(grep -cE '^CONFIG_.*=m$' out/.config || echo 0)"
+            echo
+            echo "##### 6. 开机关键 config（必须与原厂一致）#####"
+            for k in ARM64_VA_BITS ARM64_PA_BITS ARM64_4K_PAGES THREAD_INFO_IN_TASK \
+                     MODVERSIONS PREEMPT SMP RANDOMIZE_BASE ARM64_MODULE_PLTS \
+                     UNMAP_KERNEL_AT_EL0 STACKPROTECTOR_STRONG HARDENED_USERCOPY \
+                     MODULE_SIG MODULE_SIG_FORCE MODULE_FORCE_LOAD; do
+              v=$(grep -E "^CONFIG_$k=" out/.config | head -1)
+              printf "  %-30s %s\n" "$k" "${v:-未设置}"
+            done
+            echo
+            echo "##### 7. 触摸 / 音频 / WLAN 驱动内建检查 #####"
+            for d in NT36532_HOSTDL_SPI SND_SOC_WCD938X SND_SOC_WSA881X \
+                     SND_SOC_BOLERO QCA_CLD_WLAN EXFAT_FS; do
+              v=$(grep -E "^CONFIG_$d=" out/.config | head -1)
+              printf "  %-30s %s\n" "$d" "${v:-未设置}"
+            done
           } > ../verify.txt
           cat ../verify.txt
 

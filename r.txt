@@ -1,0 +1,43 @@
+=== build Thu Dec 10 23:47:05 UTC 2026 ===
+
+##### 1. Image 基本信息 #####
+-rw-r--r-- 1 runner runner 53264080 Dec 10 23:47 out/arch/arm64/boot/Image
+out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
+
+##### 2. vermagic #####
+banner: 4.19.157 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Thu Dec 10 23
+vermagic: 4.19.157 SMP preempt mod_unload modversions aarch64
+has_modversions: True
+size: 53264080
+
+##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
+--- KSU ---
+  MISS ksu_handle_sys_reboot            x0
+  MISS ksu_handle_execveat              x0
+  OK   ksu_handle_umount                x1
+  MISS ksu_su_compat                    x0
+--- SUSFS ---
+  MISS susfs_init                       x0
+  MISS susfs_set_enabled                x0
+--- KPM ---
+  OK   kpm_                             x19
+  MISS kpatch                           x0
+--- Xiaomi ---
+  MISS migt_enable                      x0
+  MISS migt_monitor_init                x0
+  MISS game_load_update                 x0
+  MISS glk_maxfreq_break                x0
+  OK   update_pkg_load                  x1
+  MISS is_top_app                       x0
+--- NoKSU ---
+  MISS kernelSU                         x0
+  OK   KernelSU                         x323
+
+SYMBOLS_INCOMPLETE
+
+##### 4. dtb #####
+-rw-r--r-- 1 runner runner 1633501 Dec 10 23:47 out/arch/arm64/boot/dtb
+
+##### 5. 是否残留 .ko 依赖 #####
+built-in 驱动数（=y）: 1902
+模块驱动数（=m）: 11
