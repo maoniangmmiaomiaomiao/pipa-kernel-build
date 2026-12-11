@@ -139,13 +139,19 @@ jobs:
             scripts/config --file out/.config -d KPM
           fi
 
+          # 机理说明：本树自带 SUSFS v1.5.7（钩子已铺满 13 个文件），而 Nova 的 SUSFS 前端
+          # 期望 v2.x。经符号级比对：以下 6 个子特性在 v1.5.7 上无缺失符号，可安全启用；
+          #   SUS_PATH / SUS_MOUNT / SUS_KSTAT / SPOOF_UNAME / SPOOF_CMDLINE_OR_BOOTCONFIG / OPEN_REDIRECT
+          # 以下 4 个在 v1.5.7 缺实现（susfs_enable_log / susfs_add_sus_map /
+          # susfs_set_priority_uid_filter / susfs_parse_priority_app_strings），必须关闭，
+          # 否则链接期 undefined reference。HIDE_KSU_SUSFS_SYMBOLS 不依赖函数符号，可开。
           if [ "${{ inputs.enable_susfs }}" = "true" ]; then
-            echo "[+] SUSFS: ON"
+            echo "[+] SUSFS: ON (v1.5.7 可用子集, 6/8 隐藏特性)"
             scripts/config --file out/.config \
               -e KSU_SUSFS -e KSU_SUSFS_SUS_PATH -e KSU_SUSFS_SUS_MOUNT -e KSU_SUSFS_SUS_KSTAT \
-              -e KSU_SUSFS_SPOOF_UNAME -e KSU_SUSFS_ENABLE_LOG -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
-              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -e KSU_SUSFS_OPEN_REDIRECT -e KSU_SUSFS_SUS_MAP \
-              -e KSU_SUSFS_PRIORITY_UID_FILTER
+              -e KSU_SUSFS_SPOOF_UNAME -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+              -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -e KSU_SUSFS_OPEN_REDIRECT \
+              -d KSU_SUSFS_ENABLE_LOG -d KSU_SUSFS_SUS_MAP -d KSU_SUSFS_PRIORITY_UID_FILTER
           else
             echo "[+] SUSFS: OFF (native Nova hide stack only)"
           fi
