@@ -190,6 +190,10 @@ jobs:
           grep -m1 'SUSFS_VERSION' include/linux/susfs.h 2>/dev/null || true
 
           make $MAKE_ARGS olddefconfig
+          # IKCONFIG 的 embedded config 由 kernel/configs.o 编译时读取 .config 快照；
+          # scripts/config 手工改动不会触发它重建 -> 清掉保证内嵌 config 与真实一致
+          rm -f out/kernel/configs.o out/kernel/.configs.o.cmd 2>/dev/null || true
+          echo "已清理 kernel/configs.o 以便重新嵌入 config"
           echo "=== 关键开关 ==="
           grep -E "^CONFIG_(KSU|KPM|KALLSYMS|KALLSYMS_ALL|XIAOMI_MIUI|MODVERSIONS|LOCALVERSION|QCA_CLD_WLAN|EXFAT_FS|THREAD_INFO_IN_TASK)=" out/.config
           echo "=== SUSFS 开关 ==="
@@ -331,6 +335,18 @@ jobs:
           fi
           if [ "$fail" = "1" ]; then
             echo "FATAL: 开机关键项与原厂不一致，终止"
+            exit 1
+          fi
+          # 内嵌 config 必须真实反映编译开关（configs.o 重建验证）
+          EMB=$(strings "$IMG" | grep -c '^CONFIG_KSU=y$' || true)
+          if [ "${EMB:-0}" -lt 1 ]; then
+            echo "MISMATCH 内嵌 config 缺 CONFIG_KSU=y —— kernel/configs.o 未重建"
+            fail=1
+          else
+            echo "  OK   内嵌 config 含 CONFIG_KSU=y（${EMB} 处）"
+          fi
+          if [ "$fail" = "1" ]; then
+            echo "FATAL: 静态验证失败"
             exit 1
           fi
           echo "=== 静态验证全部通过 ==="
