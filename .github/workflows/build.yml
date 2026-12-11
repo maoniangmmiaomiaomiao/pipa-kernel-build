@@ -317,26 +317,10 @@ jobs:
             done
             echo
             echo "##### 7c. 厂商 .ko undef 全量交叉校验 #####"
-            # 用仓库内的清单（configs/vendor_ko_undef.txt，43 个 .ko 的 undef 并集）
-            # 交叉核对内核导出表；排除已确认无法补齐的 5 个闭源符号。
-            if [ -f ../configs/vendor_ko_undef.txt ]; then
-              python3 - "$SM" ../configs/vendor_ko_undef.txt <<'PYV' || fail=1
-import sys,re
-sm=set(x for x in open(sys.argv[1]).read().split('\n') if x)
-need=[x for x in open(sys.argv[2]).read().split('\n') if x and not x.startswith('#')]
-known_gap={'cdev_tevent_alloc','cdev_tevent_add_int','cdev_tevent_add_str',
-           'cdev_tevent_write','cdev_tevent_destroy'}
-# 模块间自解析：由同侧另一个 .ko 提供，内核无需导出
-self_resolved={s for s in need if s.startswith('mpq_')} | {'hal_qca6490_attach'}
-miss=[s for s in need if s not in sm and s not in known_gap and s not in self_resolved]
-print(f"  清单 {len(need):,} 个符号；内核导出表 {len(sm):,}")
-print(f"  已知闭源缺口 {len(known_gap)}；模块间自解析 {len(self_resolved)}")
-if miss:
-    print(f"  FATAL 仍有 {len(miss)} 个未解释的缺失：")
-    for s in miss[:40]: print("    ", s)
-    sys.exit(1)
-print("  OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖")
-PYV
+            # 清单 configs/vendor_ko_undef.txt 来自真机 43 个厂商 .ko 的 ELF undef 并集；
+            # 脚本内部已排除「模块间自解析」与「已知闭源缺口」。
+            if [ -f configs/vendor_ko_undef.txt ]; then
+              python3 scripts/verify_vendor_ko.py "$SM" configs/vendor_ko_undef.txt || fail=1
             else
               echo "  SKIP 未找到 configs/vendor_ko_undef.txt"
             fi
