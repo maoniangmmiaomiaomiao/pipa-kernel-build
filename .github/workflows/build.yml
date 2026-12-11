@@ -226,13 +226,18 @@ jobs:
           rm -rf ak3/.git ak3/.github ak3/Image ak3/Image.gz ak3/Image.gz-dtb \
                  ak3/dtb ak3/dtbs ak3/ramdisk.cpio.gz ak3/zImage 2>/dev/null || true
           cp k/out/arch/arm64/boot/Image ak3/Image
-          cp k/out/arch/arm64/boot/dtb ak3/dtb
+          # 严格不放 dtb：AK3 见到 dtb 会自动额外刷 vendor_boot（100MB，含 vendor ramdisk），
+          # 原厂 vendor_boot 已由 dtbo/vendor_boot 分区自带 DT，无需也不应触碰。
+          rm -f ak3/dtb ak3/dtbs 2>/dev/null || true
+          rm -rf ak3/vendor_boot-files 2>/dev/null || true
           # 用 pipa 专用 anykernel.sh 覆盖（仓库内 ak3-overlay/）
           cp ak3-overlay/anykernel.sh ak3/anykernel.sh
           echo "=== anykernel.sh (pipa) ==="
           cat ak3/anykernel.sh
           echo "=== 校验 Image 存在 ==="
-          ls -l ak3/Image ak3/dtb
+          ls -l ak3/Image
+          if [ -e ak3/dtb ]; then echo "FATAL: dtb 残留会触发 vendor_boot 误刷"; exit 1; fi
+          echo "OK: 无 dtb，不会触碰 vendor_boot"
           ZIP="pipa-Nova-KPM-$(date +%Y%m%d)-${GIT_COMMIT_ID}-ak3.zip"
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
           (cd ak3 && zip -r9 "../$ZIP" . -x '.git/*' '.github/*' '*.zip' > /dev/null)
