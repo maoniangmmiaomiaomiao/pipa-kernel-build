@@ -322,9 +322,6 @@ jobs:
             # ELF .symtab UND 并集推导，已剔除「模块间自解析」的误报（mpq_* / hal_qca6490_attach）。
             # 历史教训：曾因 pipa_defconfig 缺 CONFIG_DYNAMIC_DEBUG 导致 __dynamic_* 未导出，
             # 而旧验证只看 KSU/SUSFS 符号 → 完全没发现 → 交付了无声无 WiFi 的包。
-            echo "  [debug] SM 前3行:"; head -3 "$SM" | sed 's/^/    /'
-            echo "  [debug] __ksymtab_module_layout 是否存在: $(grep -cw __ksymtab_module_layout "$SM")"
-            echo "  [debug] module_layout 作为单词是否存在: $(grep -cw module_layout "$SM")"
             for s in __dynamic_pr_debug __dynamic_dev_dbg module_layout; do
               if grep -qw "$s" "$SM"; then st=OK; else st=MISS; fi
               printf "  %-28s %-5s\n" "$s" "$st"
