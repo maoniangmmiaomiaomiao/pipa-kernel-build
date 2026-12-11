@@ -147,7 +147,8 @@ jobs:
             -d LTO_CLANG -d LOCALVERSION_AUTO -e XIAOMI_MIUI \
             -d MI_MEMORY_SYSFS -e TASK_DELAY_ACCT -e MIUI_ZRAM_MEMORY_TRACKING \
             -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH \
-            -e MI_FRAGMENTION -e PERF_HELPER -e BOOTUP_RECLAIM -e MI_RECLAIM -e RTMM
+            -e MI_FRAGMENTION -e PERF_HELPER -e BOOTUP_RECLAIM -e MI_RECLAIM -e RTMM \
+            -e KPROBES -e KPROBE_EVENTS
 
           if [ "${{ inputs.enable_kpm }}" = "true" ]; then
             scripts/config --file out/.config -e KPM
@@ -256,9 +257,27 @@ jobs:
                      UNMAP_KERNEL_AT_EL0 STACKPROTECTOR_STRONG HARDENED_USERCOPY \
                      MODULE_SIG MODULE_SIG_FORCE MODULE_FORCE_LOAD; do
               v=$(grep -E "^CONFIG_$k=" out/.config | head -1)
-              printf "  %-30s %s\n" "$k" "${v:-未设置}"
+              [ -z "$v" ] && v="# CONFIG_$k is not set"
+              printf "  %-30s %s\n" "$k" "$v"
             done
             echo
+            echo "--- 与原厂关键的硬断言 ---"
+            fail=0
+            check() { got=$(grep -E "^CONFIG_$1=" out/.config | cut -d= -f2)
+              if [ "$got" != "$2" ]; then echo "  MISMATCH $1: 期望=$2 实际=${got:-<未设置>}"; fail=1; fi; }
+            check ARM64_VA_BITS 39
+            check ARM64_PA_BITS 48
+            check ARM64_4K_PAGES y
+            check THREAD_INFO_IN_TASK y
+            check MODVERSIONS y
+            check KPROBES y
+            check KPROBE_EVENTS y
+            if [ "$fail" = "1" ]; then echo "FATAL: 开机关键项与原厂不一致"; exit 1; fi
+            echo "  ✅ 开机关键项全部与原厂一致（含 KPROBES/KPROBE_EVENTS）"
+            if grep -qE '^CONFIG_MODULE_SIG=y' out/.config; then
+              echo "FATAL: CONFIG_MODULE_SIG=y —— 原厂 .ko 将全部拒载"; exit 1
+            fi
+            echo "  ✅ MODULE_SIG 关闭（原厂 .ko 可加载）"
           echo "##### 7. 触摸 / 音频 / WLAN 驱动内建检查（按产物验证，不信 config 文本）#####"
           # 注意：techpack/audio 的 WCD938X/WSA881X/BOLERO 通过 config/konaauto.conf 以
           # export 方式引入，不会出现在 .config 中，必须用 Image 里的驱动字符串判定；
