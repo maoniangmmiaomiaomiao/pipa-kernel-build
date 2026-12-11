@@ -44,6 +44,13 @@
 #include <linux/susfs_def.h>
 #endif
 
+#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+extern bool susfs_is_inode_sus_path(struct inode *inode);
+#endif
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+extern bool susfs_is_current_ksu_domain(void);
+#endif
+
 #include "internal.h"
 #include "mount.h"
 
@@ -1009,7 +1016,7 @@ static inline int may_follow_link(struct nameidata *nd)
 	kuid_t puid;
 
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (nd->inode && SUSFS_IS_INODE_SUS_PATH(nd->inode)) {
+	if (nd->inode && susfs_is_inode_sus_path(nd->inode)) {
 		return -ENOENT;
 	}
 #endif
@@ -1092,7 +1099,7 @@ static int may_linkat(struct path *link)
 	struct inode *inode = link->dentry->d_inode;
 
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (link->dentry->d_inode && SUSFS_IS_INODE_SUS_PATH(link->dentry->d_inode)) {
+	if (link->dentry->d_inode && susfs_is_inode_sus_path(link->dentry->d_inode)) {
 		return -ENOENT;
 	}
 #endif
@@ -1139,7 +1146,7 @@ static int may_create_in_sticky(umode_t dir_mode, kuid_t dir_uid,
 				struct inode * const inode)
 {
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (SUSFS_IS_INODE_SUS_PATH(inode)) {
+	if (susfs_is_inode_sus_path(inode)) {
 		return -ENOENT;
 	}
 #endif
@@ -1665,7 +1672,7 @@ static struct dentry *__lookup_hash(const struct qstr *name,
 		dentry = old;
 	}
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (!IS_ERR(dentry) && dentry->d_inode && SUSFS_IS_INODE_SUS_PATH(dentry->d_inode)) {
+	if (!IS_ERR(dentry) && dentry->d_inode && susfs_is_inode_sus_path(dentry->d_inode)) {
 		dput(dentry);
 		return ERR_PTR(-ENOENT);
 	}
@@ -1798,7 +1805,7 @@ again:
 		}
 	}
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (!IS_ERR(dentry) && dentry->d_inode && SUSFS_IS_INODE_SUS_PATH(dentry->d_inode)) {
+	if (!IS_ERR(dentry) && dentry->d_inode && susfs_is_inode_sus_path(dentry->d_inode)) {
 		dput(dentry);
 		return ERR_PTR(-ENOENT);
 	}
@@ -2295,7 +2302,7 @@ OK:
 		}
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 		// we deal with sus sub path here
-		if (nd->inode && SUSFS_IS_INODE_SUS_PATH(nd->inode)) {
+		if (nd->inode && susfs_is_inode_sus_path(nd->inode)) {
 			return 0;
 		}
 #endif
@@ -2489,7 +2496,7 @@ static int filename_lookup(int dfd, struct filename *name, unsigned flags,
 		audit_inode(name, path->dentry, flags & LOOKUP_PARENT);
 	restore_nameidata();
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (!retval && path->dentry->d_inode && SUSFS_IS_INODE_SUS_PATH(path->dentry->d_inode)) {
+	if (!retval && path->dentry->d_inode && susfs_is_inode_sus_path(path->dentry->d_inode)) {
 		putname(name);
 		return -ENOENT;
 	}
@@ -2976,7 +2983,7 @@ static int may_delete(struct vfsmount *mnt, struct inode *dir, struct dentry *vi
 	if (IS_APPEND(dir))
 		return -EPERM;
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (SUSFS_IS_INODE_SUS_PATH(inode)) {
+	if (susfs_is_inode_sus_path(inode)) {
 		return -ENOENT;
 	}
 #endif
@@ -3015,7 +3022,7 @@ static inline int may_create(struct vfsmount *mnt, struct inode *dir, struct den
 	struct user_namespace *s_user_ns;
 	audit_inode_child(dir, child, AUDIT_TYPE_CHILD_CREATE);
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (child->d_inode && SUSFS_IS_INODE_SUS_PATH(child->d_inode)) {
+	if (child->d_inode && susfs_is_inode_sus_path(child->d_inode)) {
 		error = inode_permission(dir, MAY_WRITE | MAY_EXEC);
 		if (error) {
 			return error;
@@ -3153,7 +3160,7 @@ static int may_open(const struct path *path, int acc_mode, int flag)
 		return -ENOENT;
 
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-	if (SUSFS_IS_INODE_SUS_PATH(inode)) {
+	if (susfs_is_inode_sus_path(inode)) {
 		return -ENOENT;
 	}
 #endif
@@ -3232,7 +3239,7 @@ static int may_o_create(const struct path *dir, struct dentry *dentry, umode_t m
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
 	int error;
 
-	if (dentry->d_inode && SUSFS_IS_INODE_SUS_PATH(dentry->d_inode)) {
+	if (dentry->d_inode && susfs_is_inode_sus_path(dentry->d_inode)) {
 		error = inode_permission(dir->dentry->d_inode, MAY_WRITE | MAY_EXEC);
 		if (error) {
 			return error;
@@ -3382,7 +3389,7 @@ static int lookup_open(struct nameidata *nd, struct path *path,
 	if (dentry->d_inode) {
 		/* Cached positive dentry: will open in f_op->open */
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-		if (SUSFS_IS_INODE_SUS_PATH(dentry->d_inode)) {
+		if (susfs_is_inode_sus_path(dentry->d_inode)) {
 			dput(dentry);
 			return -ENOENT;
 		}
@@ -3431,7 +3438,7 @@ static int lookup_open(struct nameidata *nd, struct path *path,
 		if (unlikely(error == -ENOENT) && create_error)
 			error = create_error;
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-		if (!IS_ERR(dentry) && dentry->d_inode && SUSFS_IS_INODE_SUS_PATH(dentry->d_inode)) {
+		if (!IS_ERR(dentry) && dentry->d_inode && susfs_is_inode_sus_path(dentry->d_inode)) {
 			if (create_error) {
 				dput(dentry);
 				return create_error;
@@ -3456,7 +3463,7 @@ no_open:
 			dput(dentry);
 			dentry = res;
 #ifdef CONFIG_KSU_SUSFS_SUS_PATH
-			if (dentry->d_inode && SUSFS_IS_INODE_SUS_PATH(dentry->d_inode)) {
+			if (dentry->d_inode && susfs_is_inode_sus_path(dentry->d_inode)) {
 				dput(dentry);
 				return -ENOENT;
 			}
