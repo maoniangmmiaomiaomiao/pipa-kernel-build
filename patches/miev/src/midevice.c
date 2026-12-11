@@ -2,6 +2,7 @@
 #define pr_fmt(fmt) "miev: " fmt
 
 #include "midevice.h"
+#include <linux/version.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/sched.h>
@@ -76,8 +77,14 @@ static long miev_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	if (_IOC_NR(cmd) > MIEV_IOC_MAXNR)
 		return -EINVAL;
 
+	/* 4.19 的 access_ok 带 type 参数（5.10 起才改成两参数） */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 0, 0)
+	if (!access_ok(VERIFY_WRITE, (void __user *)arg, _IOC_SIZE(cmd)))
+		return -EFAULT;
+#else
 	if (!access_ok((void __user *)arg, _IOC_SIZE(cmd)))
 		return -EFAULT;
+#endif
 
 	switch (cmd) {
 	case MIEV_IOC_WRITE:
