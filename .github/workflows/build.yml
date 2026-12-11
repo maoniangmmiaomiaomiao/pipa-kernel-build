@@ -322,8 +322,11 @@ jobs:
             # ELF .symtab UND 并集推导，已剔除「模块间自解析」的误报（mpq_* / hal_qca6490_attach）。
             # 历史教训：曾因 pipa_defconfig 缺 CONFIG_DYNAMIC_DEBUG 导致 __dynamic_* 未导出，
             # 而旧验证只看 KSU/SUSFS 符号 → 完全没发现 → 交付了无声无 WiFi 的包。
+            echo "  [debug] SM 前3行:"; head -3 "$SM" | sed 's/^/    /'
+            echo "  [debug] __ksymtab_module_layout 是否存在: $(grep -cw __ksymtab_module_layout "$SM")"
+            echo "  [debug] module_layout 作为单词是否存在: $(grep -cw module_layout "$SM")"
             for s in __dynamic_pr_debug __dynamic_dev_dbg module_layout; do
-              if grep -qx "$s" "$SM"; then st=OK; else st=MISS; fi
+              if grep -qw "$s" "$SM"; then st=OK; else st=MISS; fi
               printf "  %-28s %-5s\n" "$s" "$st"
               [ "$st" = MISS ] && { echo "FATAL: 导出符号 $s 缺失，厂商 .ko 将加载失败"; fail=1; }
             done
@@ -333,7 +336,7 @@ jobs:
             # audio_machine_kona.ko / audio_q6.ko / audio_aw882xx.ko 依赖它们。
             for s in cdev_tevent_alloc cdev_tevent_add_int cdev_tevent_add_str \
                      cdev_tevent_write cdev_tevent_destroy write_kbuf; do
-              if grep -qx "$s" "$SM"; then st=OK; else st=MISS; fi
+              if grep -qw "$s" "$SM"; then st=OK; else st=MISS; fi
               printf "  %-28s %-5s\n" "$s" "$st"
               [ "$st" = MISS ] && { echo "FATAL: miev 符号 $s 缺失，3 个音频模块将加载失败"; fail=1; }
             done
@@ -342,7 +345,13 @@ jobs:
             # 清单 configs/vendor_ko_undef.txt 来自真机 43 个厂商 .ko 的 ELF undef 并集；
             # 脚本内部已排除「模块间自解析」与「已知闭源缺口」。
             if [ -f configs/vendor_ko_undef.txt ]; then
-              python3 scripts/verify_vendor_ko.py "$SM" configs/vendor_ko_undef.txt || fail=1
+              # System.map 形如 "addr type name"；脚本要的是"每行一个符号名"。
+              # 真正的导出集合 = 所有 __ksymtab_<sym> 条目去掉前缀。
+              # 排除 __ksymtab_strings / __ksymtab_gpl / __ksymtab_gpl_future 等元符号
+              awk '$3 ~ /^__ksymtab_/ && $3 !~ /^__ksymtab_(strings|gpl|gpl_future)$/ {sub(/^__ksymtab_/,"",$3); print $3}' "$SM" \
+                | sort -u > /tmp/ksymtab_exports.txt
+              echo "  由 System.map 提取导出符号: $(wc -l < /tmp/ksymtab_exports.txt)"
+              python3 scripts/verify_vendor_ko.py /tmp/ksymtab_exports.txt configs/vendor_ko_undef.txt || fail=1
             else
               echo "  SKIP 未找到 configs/vendor_ko_undef.txt"
             fi
