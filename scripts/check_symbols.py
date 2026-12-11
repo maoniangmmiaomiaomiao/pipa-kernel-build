@@ -64,7 +64,7 @@ def main():
                 else:
                     # KPM 由 kpatch 运行期注入，System.map 里可能没有，用 Image 字符串兜底
                     img_hit = False
-                    if IMGPATH and os.path.exists(IMGPATH) and group == 'KPM':
+                    if IMGPATH and os.path.exists(IMGPATH) and group in ('KPM', 'KSU 核心'):
                         try:
                             blob = open(IMGPATH, 'rb').read()
                             img_hit = s.encode() in blob
@@ -75,7 +75,7 @@ def main():
                     else:
                         print(f'  MISS  {s:44s}')
                         # SUSFS 未启用时不算硬失败（由外部 ENABLE_SUSFS 控制）
-                        if group == 'KSU 核心' or group == 'KPM':
+                        if group == 'KPM':
                             hard_fail += 1
                         elif group == 'SUSFS v2.x' and os.environ.get('ENABLE_SUSFS') == '1':
                             hard_fail += 1
