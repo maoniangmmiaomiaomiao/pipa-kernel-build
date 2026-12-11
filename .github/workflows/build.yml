@@ -319,11 +319,15 @@ jobs:
           chk KPROBES n
           # KPROBE_EVENTS depends on KPROBES；KPROBES=n 时 Kconfig 不会输出该行，
           # 故只断言 KPROBES 本身，派生物不单独校验
-          if grep -qE '^CONFIG_MODULE_SIG=y' "$CFG" 2>/dev/null || false; then
-            echo "MISMATCH MODULE_SIG: 必须关闭（原厂 45 个 .ko 否则拒载）"
+          # MODULE_SIG=y 本身不拦未签名模块；key/module.c:2881
+          # 只有 MODULE_SIG_FORCE=y 才会拒载。原厂 pipa_defconfig 就是
+          # MODULE_SIG=y + MODULE_SIG_SHA512=y + FORCE 关闭。
+          if grep -qE '^CONFIG_MODULE_SIG_FORCE=y' "$CFG" 2>/dev/null || false; then
+            echo "MISMATCH MODULE_SIG_FORCE=y：原厂 .ko 将被拒载"
             fail=1
           else
-            echo "  OK   MODULE_SIG = 关闭"
+            sig=$(grep -E '^CONFIG_MODULE_SIG=' "$CFG" 2>/dev/null | cut -d= -f2 || echo n)
+            echo "  OK   MODULE_SIG_FORCE 关闭（MODULE_SIG=${sig:-n}，未签名模块放行）"
           fi
           if [ "$fail" = "1" ]; then
             echo "FATAL: 开机关键项与原厂不一致，终止"
