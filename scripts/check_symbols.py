@@ -7,12 +7,12 @@ SYSMAP = sys.argv[1] if len(sys.argv) > 1 else 'out/System.map'
 IMGPATH = sys.argv[2] if len(sys.argv) > 2 else None
 
 GROUPS = {
-    'KSU 核心钩子': [
-        'ksu_handle_execveat', 'ksu_handle_faccessat', 'ksu_handle_stat',
-        'ksu_handle_vfs_fstat', 'ksu_handle_umount', 'ksu_handle_sys_reboot',
-        'ksu_handle_setresuid', '__ksu_is_allow_uid_for_current',
-        'ksu_is_init_rc_hook_enabled', 'ksu_su_compat_enabled',
-        'ksu_handle_input_hook', 'ksu_susfs_is_allowed_path',
+    # 名字以 liyafe1997 树 + SukiSU-Nova builtin 分支的实际导出符号为准
+    # （实测镜像里 ksu_ 前缀符号 30+ 个；旧版 ksu_handle_execveat 之类在本树不存在）
+    'KSU 核心': [
+        'ksu_handle_umount', 'ksu_handle_input', 'ksu_supercall_handle_ioctl',
+        'ksu_install_fd', 'ksu_set_app_profile', 'ksu_extension_apply_forced',
+        'ksu_extension_register_all', 'ksu_sulog', 'ksu_driver_su',
     ],
     'SUSFS v2.x': [
         'susfs_init', 'susfs_set_enabled', 'susfs_add_sus_path',
@@ -20,11 +20,12 @@ GROUPS = {
         'susfs_is_inode_sus_kstat', 'susfs_start_sdcard_monitor_fn',
         'susfs_set_priority_uid_filter', 'susfs_parse_priority_app_strings',
     ],
-    'KPM': ['kpm_', 'kpatch'],
+    # KPM 由 kpatch 在运行期注入，符号不一定进 System.map，故同时用 Image 字符串兜底
+    'KPM': ['kpm_control', 'kpm_load_module_path', 'kpm_unload_module', 'kpm_version'],
     '小米私有': [
         'migt_enable', 'migt_monitor_init', 'game_load_update',
         'glk_maxfreq_break', 'update_pkg_load', 'is_top_app',
-        'mi_sched_enable', 'walt_rotation_enable',
+        'walt_rotation_enable',
     ],
 }
 
@@ -61,9 +62,23 @@ def main():
                 if hits:
                     print(f'  OK    {s:44s} 前缀匹配 {len(hits)} 个, 例: {hits[0]}')
                 else:
-                    print(f'  MISS  {s:44s}')
-                    if group in ('KSU 核心钩子', 'SUSFS v2.x', 'KPM'):
-                        hard_fail += 1
+                    # KPM 由 kpatch 运行期注入，System.map 里可能没有，用 Image 字符串兜底
+                    img_hit = False
+                    if IMGPATH and os.path.exists(IMGPATH) and group == 'KPM':
+                        try:
+                            blob = open(IMGPATH, 'rb').read()
+                            img_hit = s.encode() in blob
+                        except Exception:
+                            img_hit = False
+                    if img_hit:
+                        print(f'  OK    {s:44s} (Image 字符串命中)')
+                    else:
+                        print(f'  MISS  {s:44s}')
+                        # SUSFS 未启用时不算硬失败（由外部 ENABLE_SUSFS 控制）
+                        if group == 'KSU 核心' or group == 'KPM':
+                            hard_fail += 1
+                        elif group == 'SUSFS v2.x' and os.environ.get('ENABLE_SUSFS') == '1':
+                            hard_fail += 1
         print()
     print('SYMBOLS_OK' if hard_fail == 0 else f'SYMBOLS_INCOMPLETE ({hard_fail} 缺失)')
     return 0 if hard_fail == 0 else 1

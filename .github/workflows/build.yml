@@ -210,7 +210,7 @@ jobs:
             python3 ../scripts/check_vermagic.py out/arch/arm64/boot/Image
             echo
             echo "##### 3. KSU / SUSFS / KPM / 小米私有符号（System.map 精确校验）#####"
-            python3 ../scripts/check_symbols.py out/System.map out/arch/arm64/boot/Image || true
+            ENABLE_SUSFS="${{ inputs.enable_susfs }}" python3 ../scripts/check_symbols.py out/System.map out/arch/arm64/boot/Image || true
             echo
             echo "##### 4. dtb #####"
             ls -l out/arch/arm64/boot/dtb
@@ -228,12 +228,21 @@ jobs:
               printf "  %-30s %s\n" "$k" "${v:-未设置}"
             done
             echo
-            echo "##### 7. 触摸 / 音频 / WLAN 驱动内建检查 #####"
-            for d in NT36532_HOSTDL_SPI SND_SOC_WCD938X SND_SOC_WSA881X \
-                     SND_SOC_BOLERO QCA_CLD_WLAN EXFAT_FS; do
-              v=$(grep -E "^CONFIG_$d=" out/.config | head -1)
-              printf "  %-30s %s\n" "$d" "${v:-未设置}"
-            done
+          echo "##### 7. 触摸 / 音频 / WLAN 驱动内建检查（按产物验证，不信 config 文本）#####"
+          # 注意：techpack/audio 的 WCD938X/WSA881X/BOLERO 通过 config/konaauto.conf 以
+          # export 方式引入，不会出现在 .config 中，必须用 Image 里的驱动字符串判定；
+          # 触摸符号真名是 CONFIG_TOUCHSCREEN_NT36532_HOSTDL_SPI。
+          for s in wcd938x wsa881x bolero swr_dmic nt36532 novatek qca_cld exfat; do
+            n=$(strings out/arch/arm64/boot/Image | grep -ci "$s" || true)
+            if [ "${n:-0}" -gt 0 ]; then st="OK"; else st="MISS"; fi
+            printf "  %-30s %s (%s)\n" "$s" "$st" "$n"
+          done
+          echo
+          echo "##### 8. 触摸 config 真名核对 #####"
+          for d in TOUCHSCREEN_NT36532_HOSTDL_SPI TOUCHSCREEN_XIAOMI_TOUCHFEATURE ARCH_KONA; do
+            v=$(grep -E "^CONFIG_$d=" out/.config | head -1)
+            printf "  %-34s %s\n" "$d" "${v:-未设置}"
+          done
           } > ../verify.txt
           cat ../verify.txt
 
