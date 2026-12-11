@@ -4,6 +4,7 @@
 #include "mievent.h"
 #include <linux/slab.h>
 #include <linux/ktime.h>
+#include <linux/string.h>
 
 static int jsonstr_size = strlen("{}");
 static int format_size = strlen("EventId  -t  -paraList ");
