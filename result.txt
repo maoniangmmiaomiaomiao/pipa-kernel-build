@@ -1,11 +1,11 @@
-=== build Fri Dec 11 19:32:30 UTC 2026 ===
+=== build Fri Dec 11 20:13:10 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 58093264 Dec 11 19:32 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 58093264 Dec 11 20:13 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Fri Dec 11 19:17:26 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Fri Dec 11 19:43:23 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
@@ -18,7 +18,7 @@ System.map 符号总数: 173314
   MISS  kpm_control
 
 ##### 4. dtb #####
--rw-r--r-- 1 runner runner 1633501 Dec 11 19:32 k/out/arch/arm64/boot/dtb
+-rw-r--r-- 1 runner runner 1633501 Dec 11 20:13 k/out/arch/arm64/boot/dtb
 
 ##### 5. built-in / module 统计 #####
 built-in(=y): 1928
@@ -50,71 +50,29 @@ module(=m)  : 11
   exfat            OK    (64)
 
 ##### 7b. 模块加载必需的已导出符号（厂商 .ko 依赖） #####
-  __dynamic_pr_debug           MISS 
-FATAL: 导出符号 __dynamic_pr_debug 缺失，厂商 .ko 将加载失败
-  __dynamic_dev_dbg            MISS 
-FATAL: 导出符号 __dynamic_dev_dbg 缺失，厂商 .ko 将加载失败
-  module_layout                MISS 
-FATAL: 导出符号 module_layout 缺失，厂商 .ko 将加载失败
+  [debug] SM 前3行:
+    0000000000000000 A _kernel_flags_le_hi32
+    0000000000000000 A _kernel_offset_le_hi32
+    0000000000000000 A _kernel_size_le_hi32
+  [debug] __ksymtab_module_layout 是否存在: 1
+  [debug] module_layout 作为单词是否存在: 1
+  __dynamic_pr_debug           OK   
+  __dynamic_dev_dbg            OK   
+  module_layout                OK   
 
 ##### 7b2. miev (MIUI Event) 导出符号 #####
-  cdev_tevent_alloc            MISS 
-FATAL: miev 符号 cdev_tevent_alloc 缺失，3 个音频模块将加载失败
-  cdev_tevent_add_int          MISS 
-FATAL: miev 符号 cdev_tevent_add_int 缺失，3 个音频模块将加载失败
-  cdev_tevent_add_str          MISS 
-FATAL: miev 符号 cdev_tevent_add_str 缺失，3 个音频模块将加载失败
-  cdev_tevent_write            MISS 
-FATAL: miev 符号 cdev_tevent_write 缺失，3 个音频模块将加载失败
-  cdev_tevent_destroy          MISS 
-FATAL: miev 符号 cdev_tevent_destroy 缺失，3 个音频模块将加载失败
-  write_kbuf                   MISS 
-FATAL: miev 符号 write_kbuf 缺失，3 个音频模块将加载失败
+  cdev_tevent_alloc            OK   
+  cdev_tevent_add_int          OK   
+  cdev_tevent_add_str          OK   
+  cdev_tevent_write            OK   
+  cdev_tevent_destroy          OK   
+  write_kbuf                   OK   
 
 ##### 7c. 厂商 .ko undef 全量交叉校验 #####
-  清单 1,513 个符号；内核导出表 173,308
+  由 System.map 提取导出符号: 13992
+  清单 1,513 个符号；内核导出表 13,992
   已知闭源缺口 0；模块间自解析 17
-  FATAL 仍有 1496 个未解释的缺失：
-    PDE_DATA
-    ___ratelimit
-    __alloc_pages_nodemask
-    __alloc_skb
-    __alloc_workqueue_key
-    __arch_copy_from_user
-    __arch_copy_to_user
-    __blockdev_direct_IO
-    __bread_gfp
-    __brelse
-    __cfg80211_alloc_event_skb
-    __cfg80211_alloc_reply_skb
-    __cfg80211_send_event_skb
-    __check_object_size
-    __class_create
-    __class_register
-    __clk_is_enabled
-    __const_udelay
-    __cpu_isolated_mask
-    __cpu_online_mask
-    __cpu_possible_mask
-    __cpuhp_remove_state
-    __cpuhp_setup_state
-    __dev_kfree_skb_any
-    __devm_regmap_init
-    __devm_regmap_init_i2c
-    __devm_regmap_init_swr
-    __dynamic_dev_dbg
-    __dynamic_pr_debug
-    __free_pages
-    __getblk_gfp
-    __init_rwsem
-    __init_waitqueue_head
-    __insert_inode_hash
-    __ioremap
-    __iounmap
-    __ipv6_addr_type
-    __irq_domain_add
-    __kfifo_alloc
-    __kfifo_free
+  OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖
 
 ##### 8. 触摸 config #####
   TOUCHSCREEN_NT36532_HOSTDL_SPI     CONFIG_TOUCHSCREEN_NT36532_HOSTDL_SPI=y
