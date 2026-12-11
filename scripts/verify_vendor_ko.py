@@ -10,11 +10,10 @@ __dynamic_dev_dbg，一旦内核 CONFIG_DYNAMIC_DEBUG=n 就会静默失效（无
 """
 import sys
 
-# 厂商闭源驱动 msm_ext_disp 提供，OSS 树无源码，无法通过 config 补齐
-KNOWN_GAP = {
-    'cdev_tevent_alloc', 'cdev_tevent_add_int', 'cdev_tevent_add_str',
-    'cdev_tevent_write', 'cdev_tevent_destroy',
-}
+# cdev_tevent_* 原本是已知缺口（小米私有 drivers/staging/miev），现已由
+# patches/miev/src 重建并 CONFIG_MIEV=y 编入 vmlinux，故不再豁免——
+# 若它们再次缺失，本脚本必须报错而不是静默放过。
+KNOWN_GAP: set = set()
 
 
 def load_set(path: str) -> set:

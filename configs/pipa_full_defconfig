@@ -5347,3 +5347,6 @@ CONFIG_ZSMALLOC=y
 CONFIG_ZSTD_COMPRESS=y
 CONFIG_ZSTD_DECOMPRESS=y
 # CONFIG_ZX_TDM is not set
+
+# 小米 MIUI Event 子系统（drivers/staging/miev），音频 .ko 依赖其导出符号
+CONFIG_MIEV=y

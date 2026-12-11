@@ -107,6 +107,23 @@ jobs:
       - name: Align Nova <-> SUSFS v2.3.0 interfaces
         run: python3 scripts/align_nova_susfs.py "$PWD/k"
 
+      - name: Integrate miev (MIUI Event) driver
+        run: |
+          # cdev_tevent_* 由小米私有驱动 drivers/staging/miev 提供，未随 OSS 树发布。
+          # 缺这 5 个导出符号 → audio_machine_kona.ko / audio_q6.ko / audio_aw882xx.ko
+          # 三个厂商音频模块 insmod 失败 → 平板无声。
+          # 源码取自 AOSP 树同实现（MODULE_AUTHOR: huangqibo@xiaomi.com），
+          # 已按 4.19 API 核对；另补 EXPORT_SYMBOL_GPL(write_kbuf) 供模块内调用。
+          cp -r patches/miev/src k/drivers/staging/miev
+          # 接入 staging 的 Kconfig / Makefile
+          sed -i '/staging\/miev\/Kconfig/d' k/drivers/staging/Kconfig
+          sed -i '/^endif # STAGING/i source "drivers/staging/miev/Kconfig"\n' k/drivers/staging/Kconfig
+          sed -i '/^obj-$(CONFIG_MIEV)/d' k/drivers/staging/Makefile
+          printf 'obj-$(CONFIG_MIEV)\t\t+= miev/\n' >> k/drivers/staging/Makefile
+          echo "=== staging/Kconfig 尾部 ==="; tail -4 k/drivers/staging/Kconfig
+          echo "=== staging/Makefile 尾部 ==="; tail -3 k/drivers/staging/Makefile
+          echo "=== miev 导出符号 ==="; grep -h EXPORT_SYMBOL k/drivers/staging/miev/*.c
+
       - name: Configure (pipa_defconfig + Nova switches)
         run: |
           cd k
@@ -309,11 +326,14 @@ jobs:
               [ "$st" = MISS ] && { echo "FATAL: 导出符号 $s 缺失，厂商 .ko 将加载失败"; fail=1; }
             done
             echo
-            echo "##### 7b2. 已知不可补齐的闭源符号（记录，不算失败） #####"
+            echo "##### 7b2. miev (MIUI Event) 导出符号 #####"
+            # 由 patches/miev/src 重建的 drivers/staging/miev 提供；
+            # audio_machine_kona.ko / audio_q6.ko / audio_aw882xx.ko 依赖它们。
             for s in cdev_tevent_alloc cdev_tevent_add_int cdev_tevent_add_str \
-                     cdev_tevent_write cdev_tevent_destroy; do
-              if grep -qx "$s" "$SM"; then st=OK; else st=KNOWN-GAP; fi
-              printf "  %-28s %-10s (厂商闭源 msm_ext_disp，OSS 无源码)\n" "$s" "$st"
+                     cdev_tevent_write cdev_tevent_destroy write_kbuf; do
+              if grep -qx "$s" "$SM"; then st=OK; else st=MISS; fi
+              printf "  %-28s %-5s\n" "$s" "$st"
+              [ "$st" = MISS ] && { echo "FATAL: miev 符号 $s 缺失，3 个音频模块将加载失败"; fail=1; }
             done
             echo
             echo "##### 7c. 厂商 .ko undef 全量交叉校验 #####"
