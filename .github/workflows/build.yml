@@ -91,6 +91,19 @@ jobs:
       - name: Inject Nova 4.19 hooks
         run: python3 scripts/apply_nova_hooks.py "$PWD/k"
 
+      - name: Fix Nova 4.19 API 差异 (strncpy_from_user_nofault)
+        run: |
+          # 4.19 无 strncpy_from_user_nofault；Nova 的 kernel_compat.h 已提供
+          # ksu_strncpy_from_user_nofault 兼容实现（event.c 被 ksu_main.c include，
+          # 而 ksu_main.c 已 include kernel_compat.h）
+          f=k/kernel/sulog/event.c
+          sed -i 's/\bstrncpy_from_user_nofault(/ksu_strncpy_from_user_nofault(/g' "$f"
+          echo "=== 替换结果 ==="
+          grep -n 'ksu_strncpy_from_user_nofault' "$f"
+          if grep -q '[^_]strncpy_from_user_nofault(' "$f"; then
+            echo "FATAL: 仍有裸 strncpy_from_user_nofault"; exit 1
+          fi
+
       - name: Configure (pipa_defconfig + Nova switches)
         run: |
           cd k
@@ -160,7 +173,7 @@ jobs:
               -e KSU_SUSFS -e KSU_SUSFS_SUS_PATH -e KSU_SUSFS_SUS_MOUNT -e KSU_SUSFS_SUS_KSTAT \
               -e KSU_SUSFS_SPOOF_UNAME -e KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
               -e KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -e KSU_SUSFS_OPEN_REDIRECT -e KSU_SUSFS_SUS_MAP \
-              -e KSU_SUSFS_ENABLE_LOG -e KSU_SUSFS_PRIORITY_UID_FILTER
+              -e KSU_SUSFS_ENABLE_LOG -d KSU_SUSFS_PRIORITY_UID_FILTER
           else
             echo "[+] SUSFS: OFF (native Nova hide stack only)"
           fi
