@@ -1,5 +1,5 @@
 #!/bin/bash
-# pipa 内核 QEMU 启动验证 —— 抓到 printk 环形缓冲，检查内核与 Nova 是否初始化成功
+# pipa 内核 QEMU 启动验证 —— 抓取 printk 环形缓冲，检查内核与 Nova 是否初始化成功
 # 用法: ./qemu_boot_check.sh /path/to/Image [RAM_MB]
 # 原理: QEMU virt + cortex-a72(与原机同核) 跑内核，45s 后 dump 物理内存 0x40000000 起 32MB，
 #       4.19 printk 缓冲是字典压缩格式，但静态串与首段明文可读，据此判断启动进度。
@@ -23,7 +23,7 @@ import socket, json, sys, re
 qmp, out = sys.argv[1], sys.argv[2]
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(120)
 s.connect(qmp); f = s.makefile("rwb")
-rd = lambda: json.loads(f.readline()) if True else None
+rd = lambda: json.loads(f.readline())
 rd()  # greeting
 f.write(json.dumps({"execute":"qmp_capabilities"}).encode()+b"\n"); f.flush(); rd()
 f.write(json.dumps({"execute":"pmemsave",
