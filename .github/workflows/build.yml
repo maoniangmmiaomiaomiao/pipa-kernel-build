@@ -104,6 +104,9 @@ jobs:
             echo "FATAL: 仍有裸 strncpy_from_user_nofault"; exit 1
           fi
 
+      - name: Align Nova <-> SUSFS v2.3.0 interfaces
+        run: python3 scripts/align_nova_susfs.py "$PWD/k"
+
       - name: Configure (pipa_defconfig + Nova switches)
         run: |
           cd k
