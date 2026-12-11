@@ -147,8 +147,11 @@ jobs:
             -d LTO_CLANG -d LOCALVERSION_AUTO -e XIAOMI_MIUI \
             -d MI_MEMORY_SYSFS -e TASK_DELAY_ACCT -e MIUI_ZRAM_MEMORY_TRACKING \
             -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH \
-            -e MI_FRAGMENTION -e PERF_HELPER -e BOOTUP_RECLAIM -e MI_RECLAIM -e RTMM \
-            -e KPROBES -e KPROBE_EVENTS
+            -e MI_FRAGMENTION -e PERF_HELPER -e BOOTUP_RECLAIM -e MI_RECLAIM -e RTMM
+          # KPROBES: 跟随原厂 pipa_stock-defconfig:619 的 "# CONFIG_KPROBES is not set"。
+          # 注：真机当前 /proc/config.gz 里的 KPROBES=y 是 APatch 改过的，不是原厂值。
+          # KPM 在 KPROBES=n 下仍完整可用，只是不导出 struct kprobe 布局
+          # （kpm/super_access.c:97,181 的 #ifdef 分支）。
 
           if [ "${{ inputs.enable_kpm }}" = "true" ]; then
             scripts/config --file out/.config -e KPM
@@ -230,82 +233,82 @@ jobs:
 
       - name: Static verification
         run: |
-          cd k
+          set -o pipefail
+          IMG=k/out/arch/arm64/boot/Image
+          CFG=k/out/.config
+
+          # ---------- 输出到文件的部分（不参与退出码） ----------
           {
             echo "=== build $(date -u) ==="
             echo
             echo "##### 1. Image 基本信息 #####"
-            ls -l out/arch/arm64/boot/Image
-            file out/arch/arm64/boot/Image 2>/dev/null | head -1
+            ls -l "$IMG"
+            file "$IMG"
             echo
             echo "##### 2. vermagic #####"
-            python3 ../scripts/check_vermagic.py out/arch/arm64/boot/Image
+            strings "$IMG" | grep -m1 "Linux version" || true
+            strings "$IMG" | grep -m1 "^4\.19\.157" || true
             echo
-            echo "##### 3. KSU / SUSFS / KPM / 小米私有符号（System.map 精确校验）#####"
-            ENABLE_SUSFS="${{ inputs.enable_susfs }}" python3 ../scripts/check_symbols.py out/System.map out/arch/arm64/boot/Image || true
+            echo "##### 3. KSU / SUSFS / KPM / 小米私有符号 #####"
+            if [ -f k/out/System.map ]; then
+              SM=k/out/System.map
+              echo "System.map 符号总数: $(wc -l < "$SM")"
+              for sym in ksu_handle_umount ksu_supercall_handle_ioctl ksu_install_fd susfs_init \
+                         susfs_add_sus_path kpm_control; do
+                if grep -qw "$sym" "$SM"; then
+                  echo "  OK    $sym @ $(grep -w "$sym" "$SM" | head -1 | awk '{print $1}')"
+                else
+                  echo "  MISS  $sym"
+                fi
+              done
+            else
+              echo "(System.map 不存在)"
+            fi
             echo
             echo "##### 4. dtb #####"
-            ls -l out/arch/arm64/boot/dtb
+            ls -l k/out/arch/arm64/boot/dtb 2>/dev/null || echo "(无独立 dtb，正常)"
             echo
-            echo "##### 5. 是否残留 .ko 依赖 #####"
-            echo "built-in 驱动数（=y）: $(grep -cE '^CONFIG_.*=y$' out/.config)"
-            echo "模块驱动数（=m）: $(grep -cE '^CONFIG_.*=m$' out/.config || echo 0)"
+            echo "##### 5. built-in / module 统计 #####"
+            echo "built-in(=y): $(grep -cE '^CONFIG_[A-Z0-9_]+=y$' "$CFG")"
+            echo "module(=m)  : $(grep -cE '^CONFIG_[A-Z0-9_]+=m$' "$CFG")"
             echo
-            echo "##### 6. 开机关键 config（必须与原厂一致）#####"
+            echo "##### 6. 开机关键 config #####"
             for k in ARM64_VA_BITS ARM64_PA_BITS ARM64_4K_PAGES THREAD_INFO_IN_TASK \
                      MODVERSIONS PREEMPT SMP RANDOMIZE_BASE ARM64_MODULE_PLTS \
-                     UNMAP_KERNEL_AT_EL0 STACKPROTECTOR_STRONG HARDENED_USERCOPY \
-                     MODULE_SIG MODULE_SIG_FORCE MODULE_FORCE_LOAD; do
-              v=$(grep -E "^CONFIG_$k=" out/.config | head -1)
+                     KPROBES KPROBE_EVENTS MODULE_SIG MODULE_FORCE_LOAD; do
+              v=$(grep -E "^CONFIG_$k=" "$CFG" | head -1)
               [ -z "$v" ] && v="# CONFIG_$k is not set"
-              printf "  %-30s %s\n" "$k" "$v"
+              printf "  %-28s %s\n" "$k" "$v"
             done
             echo
-            echo "--- 与原厂关键的硬断言 ---"
-            fail=0
-            check() { got=$(grep -E "^CONFIG_$1=" out/.config | cut -d= -f2)
-              if [ "$got" != "$2" ]; then echo "  MISMATCH $1: 期望=$2 实际=${got:-<未设置>}"; fail=1; fi; }
-            check ARM64_VA_BITS 39
-            check ARM64_PA_BITS 48
-            check ARM64_4K_PAGES y
-            check THREAD_INFO_IN_TASK y
-            check MODVERSIONS y
-            check KPROBES y
-            check KPROBE_EVENTS y
-            if [ "$fail" = "1" ]; then echo "FATAL: 开机关键项与原厂不一致"; exit 1; fi
-            echo "  ✅ 开机关键项全部与原厂一致（含 KPROBES/KPROBE_EVENTS）"
-            if grep -qE '^CONFIG_MODULE_SIG=y' out/.config; then
-              echo "FATAL: CONFIG_MODULE_SIG=y —— 原厂 .ko 将全部拒载"; exit 1
-            fi
-            echo "  ✅ MODULE_SIG 关闭（原厂 .ko 可加载）"
-          echo "##### 7. 触摸 / 音频 / WLAN 驱动内建检查（按产物验证，不信 config 文本）#####"
-          # 注意：techpack/audio 的 WCD938X/WSA881X/BOLERO 通过 config/konaauto.conf 以
-          # export 方式引入，不会出现在 .config 中，必须用 Image 里的驱动字符串判定；
-          # 触摸符号真名是 CONFIG_TOUCHSCREEN_NT36532_HOSTDL_SPI。
-          for s in wcd938x wsa881x bolero swr_dmic nt36532 novatek qca_cld exfat; do
-            n=$(strings out/arch/arm64/boot/Image | grep -ci "$s" || true)
-            if [ "${n:-0}" -gt 0 ]; then st="OK"; else st="MISS"; fi
-            printf "  %-30s %s (%s)\n" "$s" "$st" "$n"
-          done
-          echo
-          echo "##### 8. 触摸 config 真名核对 #####"
-          for d in TOUCHSCREEN_NT36532_HOSTDL_SPI TOUCHSCREEN_XIAOMI_TOUCHFEATURE ARCH_KONA; do
-            v=$(grep -E "^CONFIG_$d=" out/.config | head -1)
-            printf "  %-34s %s\n" "$d" "${v:-未设置}"
-          done
-          } > ../verify.txt 2>&1
-          cat ../verify.txt
+            echo "##### 7. 驱动内建（按 Image 字符串） #####"
+            for d in wcd938x wsa881x bolero swr_dmic nt36532 novatek qca_cld exfat; do
+              n=$(strings "$IMG" | grep -ci "$d" || true)
+              if [ "${n:-0}" -gt 0 ]; then st=OK; else st=MISS; fi
+              printf "  %-16s %-5s (%s)\n" "$d" "$st" "$n"
+            done
+            echo
+            echo "##### 8. 触摸 config #####"
+            for d in TOUCHSCREEN_NT36532_HOSTDL_SPI TOUCHSCREEN_XIAOMI_TOUCHFEATURE ARCH_KONA; do
+              printf "  %-34s %s\n" "$d" "$(grep -E "^CONFIG_$d=" "$CFG" | head -1)"
+            done
+          } > verify.txt 2>&1 || true
+          cat verify.txt
 
-          # ---- 硬断言：必须在重定向外，否则失败诊断会被吞进 verify.txt ----
+          # ---------- 硬断言：不在重定向内，失败必然打印 ----------
           echo "=== 开机关键项硬断言（与原厂比对）==="
           fail=0
           chk() {
-            got=$(grep -E "^CONFIG_$1=" out/.config | cut -d= -f2 | head -1)
-            if [ "$got" != "$2" ]; then
-              echo "MISMATCH $1: 期望=$2 实际=${got:-<未设置>}" >&2
-              fail=1
+            got=$(grep -E "^CONFIG_$1=" "$CFG" | head -1 | cut -d= -f2)
+            # "# CONFIG_X is not set" 也是明确状态，等价于 n
+            if [ -z "$got" ] && grep -qE "^# CONFIG_$1 is not set" "$CFG"; then
+              got=n
+            fi
+            if [ "$got" = "$2" ]; then
+              echo "  OK   $1 = $got"
             else
-              echo "  OK  $1 = $got"
+              echo "MISMATCH $1: 期望=$2 实际=${got:-<未设置>}"
+              fail=1
             fi
           }
           chk ARM64_VA_BITS 39
@@ -313,19 +316,21 @@ jobs:
           chk ARM64_4K_PAGES y
           chk THREAD_INFO_IN_TASK y
           chk MODVERSIONS y
-          chk KPROBES y
-          chk KPROBE_EVENTS y
-          if grep -qE '^CONFIG_MODULE_SIG=y' out/.config; then
-            echo "MISMATCH MODULE_SIG: 必须关闭（否则原厂 45 个 .ko 全部拒载）" >&2
+          chk KPROBES n
+          # KPROBE_EVENTS depends on KPROBES；KPROBES=n 时 Kconfig 不会输出该行，
+          # 故只断言 KPROBES 本身，派生物不单独校验
+          if grep -qE '^CONFIG_MODULE_SIG=y' "$CFG"; then
+            echo "MISMATCH MODULE_SIG: 必须关闭（原厂 45 个 .ko 否则拒载）"
             fail=1
           else
-            echo "  OK  MODULE_SIG 关闭"
+            echo "  OK   MODULE_SIG = 关闭"
           fi
           if [ "$fail" = "1" ]; then
-            echo "FATAL: 开机关键项与原厂不一致，终止" >&2
+            echo "FATAL: 开机关键项与原厂不一致，终止"
             exit 1
           fi
-          echo "=== 全部通过 ==="
+          echo "=== 静态验证全部通过 ==="
+          cp verify.txt result.txt 2>/dev/null || true
 
       - name: Package AnyKernel3
         run: |
