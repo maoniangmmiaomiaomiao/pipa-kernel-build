@@ -299,7 +299,7 @@ jobs:
           echo "=== 开机关键项硬断言（与原厂比对）==="
           fail=0
           chk() {
-            got=$(grep -E "^CONFIG_$1=" "$CFG" | head -1 | cut -d= -f2)
+            got=$(grep -E "^CONFIG_$1=" "$CFG" 2>/dev/null | head -1 | cut -d= -f2 || true)
             # "# CONFIG_X is not set" 也是明确状态，等价于 n
             if [ -z "$got" ] && grep -qE "^# CONFIG_$1 is not set" "$CFG"; then
               got=n
@@ -319,7 +319,7 @@ jobs:
           chk KPROBES n
           # KPROBE_EVENTS depends on KPROBES；KPROBES=n 时 Kconfig 不会输出该行，
           # 故只断言 KPROBES 本身，派生物不单独校验
-          if grep -qE '^CONFIG_MODULE_SIG=y' "$CFG"; then
+          if grep -qE '^CONFIG_MODULE_SIG=y' "$CFG" 2>/dev/null || false; then
             echo "MISMATCH MODULE_SIG: 必须关闭（原厂 45 个 .ko 否则拒载）"
             fail=1
           else
