@@ -1,0 +1,15 @@
+# 内核必须导出的符号（供 /vendor/lib/modules 下厂商 .ko 解析）
+# 来源：对真机 43 个厂商 .ko 的 ELF .symtab UND 做并集，剔除「模块间自解析」
+# （仅被 1 个 .ko 引用、且该符号由同目录另一个 .ko 提供的，如 mpq_* ← mpq-adapter.ko）
+# 生成日期：2026-12-12
+
+# ---- 硬性要求：缺任何一个都会导致对应 .ko 加载失败 ----
+__dynamic_pr_debug          # 23 个 .ko：含 audio_*/qca_cld3_*/mpq-*/lcd/rdbg
+__dynamic_dev_dbg           # 25 个 .ko：audio_* 全家 + rdbg
+
+# ---- 已知缺失（厂商闭源 msm_ext_disp 提供，OSS 树无源码，无法补齐）----
+# cdev_tevent_alloc         # audio_machine_kona.ko / audio_q6.ko / audio_aw882xx.ko
+# cdev_tevent_add_int       # audio_machine_kona.ko / audio_q6.ko
+# cdev_tevent_add_str       # audio_aw882xx.ko / audio_machine_kona.ko
+# cdev_tevent_write         # 同上
+# cdev_tevent_destroy       # 同上

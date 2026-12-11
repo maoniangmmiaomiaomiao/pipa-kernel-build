@@ -130,7 +130,17 @@ jobs:
 
           MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu-"
           echo "MAKE_ARGS=$MAKE_ARGS" >> "$GITHUB_ENV"
-          make $MAKE_ARGS pipa_defconfig
+
+          # ⚠ config 基底（关键修正）
+          # 树内 arch/arm64/configs/pipa_defconfig 只有 803 项，缺 1134 个原厂 =y，
+          # 其中 CONFIG_DYNAMIC_DEBUG 完全没提到 → 求解为 n → lib/dynamic_debug.o 不编译
+          # → __dynamic_pr_debug / __dynamic_dev_dbg 未导出
+          # → 35 个音频 .ko + qca_cld3 WLAN .ko 全部加载失败（无声无 WiFi）。
+          # 修法：用 configs/pipa_full_defconfig = pipa_defconfig(803) ∪ pipa_stock-defconfig(5308)
+          # （pipa_stock-defconfig 与真机 /proc/config.gz 逐行零差异，是原厂真配置）。
+          # 该合并文件已在本地用 conf --olddefconfig 实测可保住 DYNAMIC_DEBUG=y。
+          mkdir -p out
+          cp ../configs/pipa_full_defconfig out/.config
 
           scripts/config --file out/.config \
             -e KSU -e KSU_FEATURE_ADBROOT -d KSU_DEBUG \
@@ -287,6 +297,49 @@ jobs:
               if [ "${n:-0}" -gt 0 ]; then st=OK; else st=MISS; fi
               printf "  %-16s %-5s (%s)\n" "$d" "$st" "$n"
             done
+            echo
+            echo "##### 7b. 模块加载必需的已导出符号（厂商 .ko 依赖） #####"
+            # 清单来自 configs/vendor_ko_required_symbols.txt，由真机 43 个厂商 .ko 的
+            # ELF .symtab UND 并集推导，已剔除「模块间自解析」的误报（mpq_* / hal_qca6490_attach）。
+            # 历史教训：曾因 pipa_defconfig 缺 CONFIG_DYNAMIC_DEBUG 导致 __dynamic_* 未导出，
+            # 而旧验证只看 KSU/SUSFS 符号 → 完全没发现 → 交付了无声无 WiFi 的包。
+            for s in __dynamic_pr_debug __dynamic_dev_dbg module_layout; do
+              if grep -qx "$s" "$SM"; then st=OK; else st=MISS; fi
+              printf "  %-28s %-5s\n" "$s" "$st"
+              [ "$st" = MISS ] && { echo "FATAL: 导出符号 $s 缺失，厂商 .ko 将加载失败"; fail=1; }
+            done
+            echo
+            echo "##### 7b2. 已知不可补齐的闭源符号（记录，不算失败） #####"
+            for s in cdev_tevent_alloc cdev_tevent_add_int cdev_tevent_add_str \
+                     cdev_tevent_write cdev_tevent_destroy; do
+              if grep -qx "$s" "$SM"; then st=OK; else st=KNOWN-GAP; fi
+              printf "  %-28s %-10s (厂商闭源 msm_ext_disp，OSS 无源码)\n" "$s" "$st"
+            done
+            echo
+            echo "##### 7c. 厂商 .ko undef 全量交叉校验 #####"
+            # 用仓库内的清单（configs/vendor_ko_undef.txt，43 个 .ko 的 undef 并集）
+            # 交叉核对内核导出表；排除已确认无法补齐的 5 个闭源符号。
+            if [ -f ../configs/vendor_ko_undef.txt ]; then
+              python3 - "$SM" ../configs/vendor_ko_undef.txt <<'PYV' || fail=1
+import sys,re
+sm=set(x for x in open(sys.argv[1]).read().split('\n') if x)
+need=[x for x in open(sys.argv[2]).read().split('\n') if x and not x.startswith('#')]
+known_gap={'cdev_tevent_alloc','cdev_tevent_add_int','cdev_tevent_add_str',
+           'cdev_tevent_write','cdev_tevent_destroy'}
+# 模块间自解析：由同侧另一个 .ko 提供，内核无需导出
+self_resolved={s for s in need if s.startswith('mpq_')} | {'hal_qca6490_attach'}
+miss=[s for s in need if s not in sm and s not in known_gap and s not in self_resolved]
+print(f"  清单 {len(need):,} 个符号；内核导出表 {len(sm):,}")
+print(f"  已知闭源缺口 {len(known_gap)}；模块间自解析 {len(self_resolved)}")
+if miss:
+    print(f"  FATAL 仍有 {len(miss)} 个未解释的缺失：")
+    for s in miss[:40]: print("    ", s)
+    sys.exit(1)
+print("  OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖")
+PYV
+            else
+              echo "  SKIP 未找到 configs/vendor_ko_undef.txt"
+            fi
             echo
             echo "##### 8. 触摸 config #####"
             for d in TOUCHSCREEN_NT36532_HOSTDL_SPI TOUCHSCREEN_XIAOMI_TOUCHFEATURE ARCH_KONA; do
