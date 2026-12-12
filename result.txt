@@ -1,18 +1,18 @@
-=== build Sat Dec 12 14:57:07 UTC 2026 ===
+=== build Sat Dec 12 18:07:35 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 49594064 Dec 12 14:57 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 49594064 Dec 12 18:07 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 12 14:35:40 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 12 17:46:43 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
-System.map 符号总数: 154644
-  OK    ksu_handle_umount @ ffffff8010ecd5b4
-  OK    ksu_supercall_handle_ioctl @ ffffff8010ecc274
-  OK    ksu_install_fd @ ffffff8010ecc3a0
+System.map 符号总数: 154646
+  OK    ksu_handle_umount @ ffffff8010eca5c4
+  OK    ksu_supercall_handle_ioctl @ ffffff8010ec9284
+  OK    ksu_install_fd @ ffffff8010ec93b0
   OK    susfs_init @ ffffff80102fcafc
   OK    susfs_add_sus_path @ ffffff80102f864c
 
