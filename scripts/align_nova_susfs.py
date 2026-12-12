@@ -17,17 +17,21 @@ from pathlib import Path
 
 ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else '.')
 
-# ---- (1) pty.c ----
+# ---- (1) pty.c：**不要动** ----
+# 旧版本这里会删掉 drivers/tty/pty.c 中 ksu_handle_devpts 的声明与调用，
+# 理由是「Nova 里该函数是 dead code」。这是错误的：
+#   - SUSFS 分支的 sucompat.c 里没有 ksu_handle_devpts 定义（只有非 SUSFS 的
+#     #else 分支有），删掉内核侧调用只是掩盖了链接期 undefined symbol；
+#   - devpts hook 本身是 KernelSU 在 pty 上识别 su 会话的一环。
+# 正确修法见 scripts/fix_nova_419_hooks.py：在 SUSFS 分支内补出该符号。
 pty = ROOT / 'drivers/tty/pty.c'
 if pty.is_file():
     t = pty.read_text(encoding='utf-8', errors='ignore')
     if 'ksu_handle_devpts' in t:
-        lines = [l for l in t.splitlines(True)
-                 if 'ksu_handle_devpts' not in l]
-        pty.write_text(''.join(lines), encoding='utf-8')
-        print('[OK] pty.c 已移除 ksu_handle_devpts 声明与调用')
+        print('[OK] pty.c 的 ksu_handle_devpts 钩子保留（由 fix_nova_419_hooks.py 补符号定义）')
     else:
-        print('[--] pty.c 无 ksu_handle_devpts')
+        print('[BAD] pty.c 缺少 ksu_handle_devpts 钩子！该钩子应保留')
+        sys.exit(1)
 else:
     print(f'[!!] 未找到 {pty}')
 
@@ -59,8 +63,9 @@ else:
 
 # ---- 校验 ----
 bad = []
-if pty.is_file() and 'ksu_handle_devpts' in pty.read_text(encoding='utf-8', errors='ignore'):
-    bad.append('pty.c')
+# pty.c 必须**保留** ksu_handle_devpts 钩子（符号定义由 fix_nova_419_hooks.py 补）
+if pty.is_file() and 'ksu_handle_devpts' not in pty.read_text(encoding='utf-8', errors='ignore'):
+    bad.append('pty.c 丢了 devpts 钩子')
 if sep.is_file():
     for ln in sep.read_text(encoding='utf-8', errors='ignore').splitlines():
         st = ln.strip()

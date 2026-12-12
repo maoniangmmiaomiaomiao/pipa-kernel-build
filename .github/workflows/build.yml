@@ -104,6 +104,21 @@ jobs:
             echo "FATAL: 仍有裸 strncpy_from_user_nofault"; exit 1
           fi
 
+      - name: Fix Nova 4.19 hook ABI (stat/faccessat/devpts)
+        run: |
+          # 三处缺陷（详见 scripts/fix_nova_419_hooks.py 头部注释）：
+          #  1. ksu_handle_stat / ksu_handle_faccessat 在 SUSFS 分支里写成 GKI 的
+          #     `struct filename **`，而 4.19 内核侧（fs/stat.c:375、fs/open.c:454）
+          #     与官方 SUSFS v2.3.0 overlay 都是 `const char __user **`。
+          #     不同 TU 间无类型检查 → 链接期零告警，运行期把用户指针当结构体
+          #     解引用 → 任何 stat()/access() 都可能崩。run86 的 Image 里这两个
+          #     符号各出现 2 次，即两份实现都被编进去了。
+          #  2. ksu_handle_devpts 只定义在非 SUSFS 分支，而 drivers/tty/pty.c:724
+          #     无条件调用 → 链接期 undefined symbol。
+          #  3. align_nova_susfs.py 曾用「删 pty.c 调用」掩盖缺陷 2（已修正）。
+          python3 scripts/fix_nova_419_hooks.py "$PWD/k"
+          python3 scripts/fix_nova_419_hooks.py "$PWD/k" --check
+
       - name: Align Nova <-> SUSFS v2.3.0 interfaces
         run: python3 scripts/align_nova_susfs.py "$PWD/k"
 
