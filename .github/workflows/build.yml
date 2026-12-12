@@ -236,8 +236,17 @@ jobs:
           #   PACKAGE_RUNTIME_INFO / MIGT / MILLET / MIHW / SF_BINDER / BINDER_OPT /
           #   PERF_CRITICAL_RT_TASK / MIUI_ZRAM_MEMORY_TRACKING 这些原厂 =y 全部静默丢弃。
           #   这是「满血」能否成立的关键一步，后面有断言兜底。
+          # -e MIEV：**这一条漏过一轮**。miev 的源码 / Kconfig / Makefile 都接好了
+          # （drivers/staging/Kconfig 有 source，Makefile 有 obj-$(CONFIG_MIEV)，
+          # 6 个 EXPORT_SYMBOL_GPL 也都在源里），但开关从没写进 .config，
+          # 于是 obj-$(CONFIG_MIEV) 永不展开 → 符号一个都不产出 → run 82 的
+          # verify 报 6 个 cdev_tevent_* / write_kbuf 全 MISS。
+          # 后果具体是：audio_machine_kona.ko / audio_q6.ko / audio_aw882xx.ko
+          # 三个厂商音频模块 insmod 失败，平板无声。
+          # 原厂 pipa_stock_defconfig 里没有 MIEV 这一行（真机上它是 APatch
+          # 注入的内核模块留下的痕迹），所以只能在这里显式开启。
           scripts/config --file out/.config \
-            -e BOARD_XIAOMI -e XIAOMI_MIUI \
+            -e BOARD_XIAOMI -e XIAOMI_MIUI -e MIEV \
             -e KSU -e KSU_FEATURE_ADBROOT -d KSU_DEBUG \
             -d KSU_SUSFS -d KSU_SUSFS_SUS_PATH -d KSU_SUSFS_SUS_MOUNT -d KSU_SUSFS_SUS_KSTAT \
             -d KSU_SUSFS_SPOOF_UNAME -d KSU_SUSFS_ENABLE_LOG -d KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
@@ -328,7 +337,7 @@ jobs:
           #   等价物：MI_RECLAIM → mm/Kconfig 的 PROCESS_RECLAIM（default y，自动开启）。
           echo "=== MIUI 私有特性存活断言 ==="
           MISSING=""
-          for sym in BOARD_XIAOMI XIAOMI_MIUI PACKAGE_RUNTIME_INFO MIGT MIGT_ENERGY_MODEL \
+          for sym in BOARD_XIAOMI XIAOMI_MIUI MIEV PACKAGE_RUNTIME_INFO MIGT MIGT_ENERGY_MODEL \
                      MILLET SF_BINDER BINDER_OPT PERF_CRITICAL_RT_TASK \
                      BOOTUP_RECLAIM TASK_DELAY_ACCT MIUI_ZRAM_MEMORY_TRACKING \
                      MODVERSIONS THREAD_INFO_IN_TASK; do
@@ -342,7 +351,7 @@ jobs:
             echo "      多半是 BOARD_XIAOMI / XIAOMI_MIUI 门控没生效。"
             exit 1
           fi
-          echo "  ✓ 14 项 MIUI 私有特性全部存活"
+          echo "  ✓ 15 项 MIUI 私有特性全部存活（含 MIEV）"
 
           # 必须保持 =n 的项（开错会导致行为偏离）
           # KPROBES：原厂 n，真机 /proc/config.gz 里的 y 是 APatch 改的。
@@ -436,8 +445,14 @@ jobs:
             if [ -f k/out/System.map ]; then
               SM=k/out/System.map
               echo "System.map 符号总数: $(wc -l < "$SM")"
+              # kpm_control 不在此列 —— 它不在 System.map 里，这是**正常的**。
+              # KPM 的做法是编译完成后再对 Image 做二进制注入（见 Apply KPM patch
+              # 步骤：wget patch_linux && ./patch_linux && mv oImage Image），
+              # 注入的符号不会回写 System.map（那是编译期 genksyms/vmlinux 的产物）。
+              # 旧版把 kpm_control 放进这里查，永远 MISS，属于校验方式错误。
+              # KPM 的真实校验见下方 3b 节：直接查 patch 后 Image 的特征串。
               for sym in ksu_handle_umount ksu_supercall_handle_ioctl ksu_install_fd susfs_init \
-                         susfs_add_sus_path kpm_control; do
+                         susfs_add_sus_path; do
                 if grep -qw "$sym" "$SM"; then
                   echo "  OK    $sym @ $(grep -w "$sym" "$SM" | head -1 | awk '{print $1}')"
                 else
@@ -446,6 +461,29 @@ jobs:
               done
             else
               echo "(System.map 不存在)"
+            fi
+            echo
+            echo "##### 3b. KPM 注入校验（查 Image 而非 System.map） #####"
+            # patch_linux 在 Image 里追加一段引导代码，并在 Image 头后面塞入
+            # KPM 元信息。判定依据：
+            #   · Image 体积应比未打补丁时大（patch_linux 追加内容）
+            #   · 出现 KernelPatch / kpatch / kpm 相关特征串
+            # 若 enable_kpm=false，本段自动跳过。
+            if [ "${{ inputs.enable_kpm }}" = "true" ]; then
+              kpm_hit=0
+              for kw in KernelPatch kernelpatch kpatch kpm_; do
+                n=$(strings "$IMG" | grep -ci "$kw" || true)
+                printf "  %-16s %s\n" "$kw" "${n:-0}"
+                [ "${n:-0}" -gt 0 ] && kpm_hit=1
+              done
+              if [ "$kpm_hit" = "1" ]; then
+                echo "  OK    KPM 特征串存在（二进制注入成功）"
+              else
+                echo "  FATAL 未在 Image 中发现任何 KPM 特征串，patch_linux 可能未生效"
+                fail=1
+              fi
+            else
+              echo "  SKIP enable_kpm=false"
             fi
             echo
             echo "##### 4. dtb #####"
