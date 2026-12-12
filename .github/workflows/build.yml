@@ -660,6 +660,9 @@ jobs:
           rm -rf ak3/vendor_boot-files 2>/dev/null || true
           # 用 pipa 专用 anykernel.sh 覆盖（仓库内 ak3-overlay/）
           cp ak3-overlay/anykernel.sh ak3/anykernel.sh
+          # 用本包专属的刷入说明替换 AK3 原版模板 README（那个是给内核开发者看的，
+          # 刷机的人用不上）。用户拿到 zip 打开第一眼就该看到「先备份 boot_a」。
+          cp README-FLASH.md ak3/README.md
           echo "=== anykernel.sh (pipa) ==="
           cat ak3/anykernel.sh
           echo "=== 校验 Image 存在 ==="
