@@ -1,11 +1,11 @@
-=== build Fri Dec 11 20:13:10 UTC 2026 ===
+=== build Sat Dec 12 05:25:28 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 58093264 Dec 11 20:13 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 58093264 Dec 12 05:25 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Fri Dec 11 19:43:23 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 12 05:12:18 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
@@ -18,7 +18,7 @@ System.map 符号总数: 173314
   MISS  kpm_control
 
 ##### 4. dtb #####
--rw-r--r-- 1 runner runner 1633501 Dec 11 20:13 k/out/arch/arm64/boot/dtb
+-rw-r--r-- 1 runner runner 1633501 Dec 12 05:25 k/out/arch/arm64/boot/dtb
 
 ##### 5. built-in / module 统计 #####
 built-in(=y): 1928
@@ -50,12 +50,6 @@ module(=m)  : 11
   exfat            OK    (64)
 
 ##### 7b. 模块加载必需的已导出符号（厂商 .ko 依赖） #####
-  [debug] SM 前3行:
-    0000000000000000 A _kernel_flags_le_hi32
-    0000000000000000 A _kernel_offset_le_hi32
-    0000000000000000 A _kernel_size_le_hi32
-  [debug] __ksymtab_module_layout 是否存在: 1
-  [debug] module_layout 作为单词是否存在: 1
   __dynamic_pr_debug           OK   
   __dynamic_dev_dbg            OK   
   module_layout                OK   
@@ -73,6 +67,102 @@ module(=m)  : 11
   清单 1,513 个符号；内核导出表 13,992
   已知闭源缺口 0；模块间自解析 17
   OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖
+
+##### 7d. 厂商 .ko CRC 契约校验（决定性） #####
+  Module.symvers 行数: 14043
+new kernel exports : 14043 symbols
+factory needs      : 1105 symbols
+
+==============================================================
+VERDICT: FAIL — 0 missing, 671 CRC mismatch
+==============================================================
+
+### CRC MISMATCH (671) — symbol exists but ABI differs:
+  ! PDE_DATA: want d38b07a3, got 4a15edfe
+  ! __alloc_pages_nodemask: want 96e7c05b, got b02291df
+  ! __alloc_skb: want a3eed096, got 727d0fe2
+  ! __blockdev_direct_IO: want df4e6cff, got e346294c
+  ! __bread_gfp: want 6dd789ac, got 4d017207
+  ! __brelse: want ebf750f8, got 8c7faf13
+  ! __cfg80211_alloc_event_skb: want 8fcc1ad1, got aa9812d1
+  ! __cfg80211_alloc_reply_skb: want a4561f41, got 9cff3729
+  ! __cfg80211_send_event_skb: want a1027beb, got 44a8658e
+  ! __class_create: want b3f0b484, got 91d974a7
+  ! __class_register: want 0009f521, got 4c4ee4e7
+  ! __dev_kfree_skb_any: want b0e7a413, got a00bf819
+  ! __devm_regmap_init: want 22efc321, got 38a0f4fd
+  ! __devm_regmap_init_i2c: want a1064050, got a111d54c
+  ! __dynamic_dev_dbg: want 3340fb93, got cf13f0a0
+  ! __free_pages: want 3a559ba8, got 7f36965a
+  ! __getblk_gfp: want c0f794cf, got 81d33854
+  ! __init_rwsem: want 612f24c5, got b8177bad
+  ! __insert_inode_hash: want c3fa8466, got 4425f19b
+  ! __irq_domain_add: want 6e67ed8b, got 985853f0
+  ! __lock_buffer: want 640716dc, got 21b6a35e
+  ! __mark_inode_dirty: want d0243925, got 1b4e550e
+  ! __napi_schedule: want cd286d7c, got 37820150
+  ! __netdev_alloc_skb: want 98b47020, got b7a91bb2
+  ! __netlink_kernel_create: want 946051e2, got 519b6f4a
+  ! __nlmsg_put: want de46a53a, got d6c8c4fe
+  ! __platform_driver_register: want 11036c2e, got 7e8c1e10
+  ! __pm_relax: want 6a2e0f24, got d6827a3f
+  ! __pm_runtime_disable: want 672b6aa2, got a172666d
+  ! __pm_runtime_resume: want 773cfa06, got 1069671b
+  ! __pm_runtime_set_status: want 67090108, got fc3cd280
+  ! __pm_runtime_suspend: want 736ab565, got 01890ac6
+  ! __pm_runtime_use_autosuspend: want fd50fd23, got 874c8f3f
+  ! __pm_stay_awake: want 8d4cd0ad, got 4c2ef479
+  ! __pskb_pull_tail: want 741c3245, got 81036de9
+  ! __put_page: want ffc046cc, got 4ab6acc8
+  ! __put_task_struct: want aebe9d41, got 4fc111c6
+  ! __register_rpmsg_driver: want 3bc633e1, got 116209df
+  ! __regmap_init: want 6f867d74, got 8b17c4fd
+  ! __remove_inode_hash: want 6a12395c, got d8d0c184
+  ! __skb_get_hash: want b2c9ede7, got 681d2408
+  ! __skb_gso_segment: want 3e8c29fa, got 0c3c2683
+  ! __video_register_device: want 231973f3, got 349bf6f9
+  ! _dev_crit: want bb3df693, got bb97d88b
+  ! _dev_err: want 030929e4, got 24b98d70
+  ! _dev_info: want 45475529, got 7fc2cfc8
+  ! _dev_warn: want 0190c5c5, got c66db8da
+  ! alloc_netdev_mqs: want 60d42cdc, got 69ac6474
+  ! arch_setup_dma_ops: want 66060d83, got 03c26efe
+  ! block_write_full_page: want 763553d5, got 172830c0
+  ! blocking_notifier_call_chain: want 08039741, got d0e0b1c8
+  ! blocking_notifier_chain_register: want 42330c23, got 7f6394b3
+  ! blocking_notifier_chain_unregister: want 5faaa1a8, got c215264d
+  ! bus_register: want b480f524, got 5a08f2dc
+  ! bus_unregister: want a81fdae3, got 2c73e01f
+  ! cdev_add: want c4ed5538, got 343fa4ea
+  ! cdev_del: want 92bf2582, got ba9f3ca1
+  ! cdev_init: want fa80711f, got aae35912
+  ! cdev_tevent_add_int: want 4adf70c8, got 3e24b11e
+  ! cdev_tevent_add_str: want 65d7dc25, got 6e9ee28a
+  ! cdev_tevent_alloc: want 04071551, got 92ba58b6
+  ! cdev_tevent_destroy: want 2efdafc8, got 400f7ce1
+  ! cdev_tevent_write: want 74b3b77c, got d9e48cd4
+  ! cfg80211_ch_switch_notify: want 528d3926, got ff84ce93
+  ! cfg80211_connect_done: want 29fd84b4, got 8550a6cc
+  ! cfg80211_del_sta_sinfo: want f26448c7, got 1d5e6bc1
+  ! cfg80211_disconnected: want fc706ea0, got b43832a6
+  ! cfg80211_external_auth_request: want e77777ad, got 14afef2a
+  ! cfg80211_ft_event: want a22f53bf, got c0d79357
+  ! cfg80211_get_bss: want ea5d056f, got a57f818e
+  ! cfg80211_gtk_rekey_notify: want 653b5222, got 899c75f6
+  ! cfg80211_inform_bss_frame_data: want e92c5602, got 8f55a3bc
+  ! cfg80211_mgmt_tx_status: want ce27e8f4, got fea7a064
+  ! cfg80211_michael_mic_failure: want 9b373a71, got 1a57a030
+  ! cfg80211_new_sta: want 1af55147, got ec3b6306
+  ! cfg80211_pmksa_candidate_notify: want e23efc50, got 161d9033
+  ! cfg80211_put_bss: want 8ef30b7c, got 38a07aa0
+  ! cfg80211_ready_on_channel: want 3259e82e, got f964cb77
+  ! cfg80211_remain_on_channel_expired: want 869a0d21, got 41e1e3ac
+  ! cfg80211_roamed: want 9116c5a2, got d4d2083f
+  ... and 591 more
+
+##### 7e. module_layout 单点断言 #####
+  module_layout CRC = 0x1741dff9   (期望 0x9eada078)
+  FATAL module_layout CRC 不匹配 —— 全部厂商 .ko 将 disagrees about version of symbol module_layout
 
 ##### 8. 触摸 config #####
   TOUCHSCREEN_NT36532_HOSTDL_SPI     CONFIG_TOUCHSCREEN_NT36532_HOSTDL_SPI=y
