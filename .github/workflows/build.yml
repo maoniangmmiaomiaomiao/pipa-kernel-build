@@ -429,7 +429,11 @@ jobs:
           IMG=k/out/arch/arm64/boot/Image
           CFG=k/out/.config
 
-          # ---------- 输出到文件的部分（不参与退出码） ----------
+          # ---------- 输出到文件的部分 ----------
+          # fail 必须在块**之前**初始化。曾经把它写在块之后（`} > verify.txt` 那行
+          # 下面），结果块内所有 fail=1 都被后面的 fail=0 清空 —— run82 的
+          # verify.txt 明明打了 11 个 FATAL，CI 依然是绿的，就是这么来的。
+          fail=0
           {
             echo "=== build $(date -u) ==="
             echo
@@ -503,10 +507,20 @@ jobs:
             done
             echo
             echo "##### 7. 驱动内建（按 Image 字符串） #####"
-            for d in wcd938x wsa881x bolero swr_dmic nt36532 novatek qca_cld exfat; do
+            # 前 6 个必须内建（=y），否则平板无声 / 触摸失灵。
+            for d in wcd938x wsa881x bolero swr_dmic nt36532 novatek; do
               n=$(strings "$IMG" | grep -ci "$d" || true)
-              if [ "${n:-0}" -gt 0 ]; then st=OK; else st=MISS; fi
+              if [ "${n:-0}" -gt 0 ]; then st=OK; else st=MISS; fail=1; fi
               printf "  %-16s %-5s (%s)\n" "$d" "$st" "$n"
+            done
+            # qca_cld / exfat 必须**不**内建 —— 真机 /vendor/lib/modules 里已有
+            # exfat.ko 与 qca_cld3_qca6490.ko，内建会重复注册同类型，
+            # 导致 exfat 挂载 -EBUSY / WLAN 初始化失败。所以这两项 MISS 才是对的。
+            for d in qca_cld exfat; do
+              n=$(strings "$IMG" | grep -ci "$d" || true)
+              if [ "${n:-0}" -eq 0 ]; then st="OK(未内建)"; else st=WARN; fi
+              printf "  %-16s %-11s (%s)\n" "$d" "$st" "$n"
+              [ "$st" = WARN ] && echo "  WARN: $d 被内建了，可能与 /vendor 的 .ko 重复注册"
             done
             echo
             echo "##### 7b. 模块加载必需的已导出符号（厂商 .ko 依赖） #####"
@@ -579,7 +593,6 @@ jobs:
 
           # ---------- 硬断言：不在重定向内，失败必然打印 ----------
           echo "=== 开机关键项硬断言（与原厂比对）==="
-          fail=0
           chk() {
             got=$(grep -E "^CONFIG_$1=" "$CFG" 2>/dev/null | head -1 | cut -d= -f2 || true)
             # "# CONFIG_X is not set" 也是明确状态，等价于 n
