@@ -1,28 +1,28 @@
-=== build Fri Dec 11 20:13:10 UTC 2026 ===
+=== build Sat Dec 12 08:35:40 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 58093264 Dec 11 20:13 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 49594064 Dec 12 08:35 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Fri Dec 11 19:43:23 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 12 08:20:27 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
-System.map 符号总数: 173314
-  OK    ksu_handle_umount @ ffffff801129f95c
-  OK    ksu_supercall_handle_ioctl @ ffffff801129e61c
-  OK    ksu_install_fd @ ffffff801129e748
-  OK    susfs_init @ ffffff80102fe8b0
-  OK    susfs_add_sus_path @ ffffff80102fa400
+System.map 符号总数: 154597
+  OK    ksu_handle_umount @ ffffff8010ed18f4
+  OK    ksu_supercall_handle_ioctl @ ffffff8010ed05b4
+  OK    ksu_install_fd @ ffffff8010ed06e0
+  OK    susfs_init @ ffffff80102fcafc
+  OK    susfs_add_sus_path @ ffffff80102f864c
   MISS  kpm_control
 
 ##### 4. dtb #####
--rw-r--r-- 1 runner runner 1633501 Dec 11 20:13 k/out/arch/arm64/boot/dtb
+(无独立 dtb，正常)
 
 ##### 5. built-in / module 统计 #####
-built-in(=y): 1928
-module(=m)  : 11
+built-in(=y): 1823
+module(=m)  : 8
 
 ##### 6. 开机关键 config #####
   ARM64_VA_BITS                CONFIG_ARM64_VA_BITS=39
@@ -36,43 +36,174 @@ module(=m)  : 11
   ARM64_MODULE_PLTS            CONFIG_ARM64_MODULE_PLTS=y
   KPROBES                      # CONFIG_KPROBES is not set
   KPROBE_EVENTS                # CONFIG_KPROBE_EVENTS is not set
-  MODULE_SIG                   CONFIG_MODULE_SIG=y
-  MODULE_FORCE_LOAD            # CONFIG_MODULE_FORCE_LOAD is not set
+  MODULE_SIG                   # CONFIG_MODULE_SIG is not set
+  MODULE_FORCE_LOAD            CONFIG_MODULE_FORCE_LOAD=y
 
 ##### 7. 驱动内建（按 Image 字符串） #####
-  wcd938x          OK    (260)
-  wsa881x          OK    (135)
+  wcd938x          OK    (174)
+  wsa881x          OK    (116)
   bolero           OK    (100)
   swr_dmic         OK    (8)
   nt36532          OK    (17)
   novatek          OK    (27)
-  qca_cld          OK    (3)
-  exfat            OK    (64)
+  qca_cld          MISS  (0)
+  exfat            MISS  (0)
 
 ##### 7b. 模块加载必需的已导出符号（厂商 .ko 依赖） #####
-  [debug] SM 前3行:
-    0000000000000000 A _kernel_flags_le_hi32
-    0000000000000000 A _kernel_offset_le_hi32
-    0000000000000000 A _kernel_size_le_hi32
-  [debug] __ksymtab_module_layout 是否存在: 1
-  [debug] module_layout 作为单词是否存在: 1
   __dynamic_pr_debug           OK   
   __dynamic_dev_dbg            OK   
   module_layout                OK   
 
 ##### 7b2. miev (MIUI Event) 导出符号 #####
-  cdev_tevent_alloc            OK   
-  cdev_tevent_add_int          OK   
-  cdev_tevent_add_str          OK   
-  cdev_tevent_write            OK   
-  cdev_tevent_destroy          OK   
-  write_kbuf                   OK   
+  cdev_tevent_alloc            MISS 
+FATAL: miev 符号 cdev_tevent_alloc 缺失，3 个音频模块将加载失败
+  cdev_tevent_add_int          MISS 
+FATAL: miev 符号 cdev_tevent_add_int 缺失，3 个音频模块将加载失败
+  cdev_tevent_add_str          MISS 
+FATAL: miev 符号 cdev_tevent_add_str 缺失，3 个音频模块将加载失败
+  cdev_tevent_write            MISS 
+FATAL: miev 符号 cdev_tevent_write 缺失，3 个音频模块将加载失败
+  cdev_tevent_destroy          MISS 
+FATAL: miev 符号 cdev_tevent_destroy 缺失，3 个音频模块将加载失败
+  write_kbuf                   MISS 
+FATAL: miev 符号 write_kbuf 缺失，3 个音频模块将加载失败
 
 ##### 7c. 厂商 .ko undef 全量交叉校验 #####
-  由 System.map 提取导出符号: 13992
-  清单 1,513 个符号；内核导出表 13,992
+  由 System.map 提取导出符号: 13139
+  清单 1,513 个符号；内核导出表 13,139
   已知闭源缺口 0；模块间自解析 17
-  OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖
+  FATAL 仍有 11 个未解释的缺失：
+    afe_get_topology
+    aw_send_afe_cal_apr
+    aw_send_afe_rx_module_enable
+    aw_send_afe_tx_module_enable
+    aw_set_port_id
+    cdev_tevent_add_int
+    cdev_tevent_add_str
+    cdev_tevent_alloc
+    cdev_tevent_destroy
+    cdev_tevent_write
+    register_kobj_under_mmsysfs
+
+##### 7d. 厂商 .ko CRC 契约校验（诊断，非致命） #####
+  Module.symvers 行数: 13139
+new kernel exports : 13139 symbols
+factory needs      : 1105 symbols
+
+==============================================================
+VERDICT: FAIL — 21 missing, 665 CRC mismatch
+==============================================================
+
+### MISSING SYMBOLS (21) — kernel does not export them:
+  - cdev_tevent_add_int
+  - cdev_tevent_add_str
+  - cdev_tevent_alloc
+  - cdev_tevent_destroy
+  - cdev_tevent_write
+  - mpq_adapter_get
+  - mpq_adapter_get_stream_if
+  - mpq_adapter_register_stream_if
+  - mpq_adapter_unregister_stream_if
+  - mpq_streambuffer_data_avail
+  - mpq_streambuffer_data_free
+  - mpq_streambuffer_data_write
+  - mpq_streambuffer_data_write_deposit
+  - mpq_streambuffer_flush
+  - mpq_streambuffer_get_buffer_handle
+  - mpq_streambuffer_get_data_rw_offset
+  - mpq_streambuffer_init
+  - mpq_streambuffer_metadata_free
+  - mpq_streambuffer_pkt_dispose
+  - mpq_streambuffer_pkt_write
+  - mpq_streambuffer_terminate
+
+### CRC MISMATCH (665) — symbol exists but ABI differs:
+  ! PDE_DATA: want d38b07a3, got 2db4a53d
+  ! __alloc_pages_nodemask: want 96e7c05b, got 06a2e6e0
+  ! __alloc_skb: want a3eed096, got 9b39810a
+  ! __blockdev_direct_IO: want df4e6cff, got 0701de4d
+  ! __bread_gfp: want 6dd789ac, got fc3bc39a
+  ! __brelse: want ebf750f8, got 5e8923c6
+  ! __cfg80211_alloc_event_skb: want 8fcc1ad1, got f729c020
+  ! __cfg80211_alloc_reply_skb: want a4561f41, got 7afa3024
+  ! __cfg80211_send_event_skb: want a1027beb, got a735ced3
+  ! __class_create: want b3f0b484, got 419a767c
+  ! __class_register: want 0009f521, got bf2cdd1b
+  ! __dev_kfree_skb_any: want b0e7a413, got 5878ecf7
+  ! __devm_regmap_init: want 22efc321, got a99ca1e4
+  ! __devm_regmap_init_i2c: want a1064050, got 70efe882
+  ! __dynamic_dev_dbg: want 3340fb93, got 81c03a5b
+  ! __free_pages: want 3a559ba8, got ac18e6f1
+  ! __getblk_gfp: want c0f794cf, got 0fdced1c
+  ! __init_rwsem: want 612f24c5, got 7e381ff7
+  ! __insert_inode_hash: want c3fa8466, got 12952048
+  ! __irq_domain_add: want 6e67ed8b, got cbd84591
+  ! __lock_buffer: want 640716dc, got be509767
+  ! __mark_inode_dirty: want d0243925, got 4487e674
+  ! __napi_schedule: want cd286d7c, got 5e4bc9a2
+  ! __netdev_alloc_skb: want 98b47020, got 05d05200
+  ! __netlink_kernel_create: want 946051e2, got f59e881c
+  ! __nlmsg_put: want de46a53a, got 291bb6b3
+  ! __platform_driver_register: want 11036c2e, got a9ffd776
+  ! __pm_relax: want 6a2e0f24, got 4615bbad
+  ! __pm_runtime_disable: want 672b6aa2, got 88497937
+  ! __pm_runtime_resume: want 773cfa06, got a14e4a68
+  ! __pm_runtime_set_status: want 67090108, got b87276f5
+  ! __pm_runtime_suspend: want 736ab565, got 75d6e0b4
+  ! __pm_runtime_use_autosuspend: want fd50fd23, got 5b78d4c2
+  ! __pm_stay_awake: want 8d4cd0ad, got c9683b93
+  ! __pskb_pull_tail: want 741c3245, got 7df5efeb
+  ! __put_page: want ffc046cc, got a0ddbd33
+  ! __put_task_struct: want aebe9d41, got cb3a6ac8
+  ! __register_rpmsg_driver: want 3bc633e1, got 7c086343
+  ! __regmap_init: want 6f867d74, got ee597090
+  ! __remove_inode_hash: want 6a12395c, got ce847bc8
+  ! __skb_get_hash: want b2c9ede7, got d742a8ec
+  ! __skb_gso_segment: want 3e8c29fa, got 64d82eaa
+  ! __video_register_device: want 231973f3, got 3573685f
+  ! _dev_crit: want bb3df693, got 6a102dfe
+  ! _dev_err: want 030929e4, got 11581171
+  ! _dev_info: want 45475529, got 913943b8
+  ! _dev_warn: want 0190c5c5, got d059f888
+  ! alloc_netdev_mqs: want 60d42cdc, got e1c106b1
+  ! arch_setup_dma_ops: want 66060d83, got 3927cee1
+  ! block_write_full_page: want 763553d5, got 628e6943
+  ! blocking_notifier_call_chain: want 08039741, got 9f5853e8
+  ! blocking_notifier_chain_register: want 42330c23, got d84c9051
+  ! blocking_notifier_chain_unregister: want 5faaa1a8, got ea02e919
+  ! bus_register: want b480f524, got 349157ba
+  ! bus_unregister: want a81fdae3, got 6476eed8
+  ! cdev_add: want c4ed5538, got 8d6794d5
+  ! cdev_del: want 92bf2582, got 21b6cd57
+  ! cdev_init: want fa80711f, got 5438ea56
+  ! cfg80211_ch_switch_notify: want 528d3926, got 48898007
+  ! cfg80211_connect_done: want 29fd84b4, got 07b2e746
+  ! cfg80211_del_sta_sinfo: want f26448c7, got f4a58c83
+  ! cfg80211_disconnected: want fc706ea0, got bb03a39e
+  ! cfg80211_external_auth_request: want e77777ad, got 68f98822
+  ! cfg80211_ft_event: want a22f53bf, got 4ce6fd9f
+  ! cfg80211_get_bss: want ea5d056f, got 056c2265
+  ! cfg80211_gtk_rekey_notify: want 653b5222, got 977e7956
+  ! cfg80211_inform_bss_frame_data: want e92c5602, got 5fd15dc1
+  ! cfg80211_mgmt_tx_status: want ce27e8f4, got 82db0c1f
+  ! cfg80211_michael_mic_failure: want 9b373a71, got 65c011f9
+  ! cfg80211_new_sta: want 1af55147, got 286921f7
+  ! cfg80211_pmksa_candidate_notify: want e23efc50, got ff2bb285
+  ! cfg80211_put_bss: want 8ef30b7c, got 5bc41160
+  ! cfg80211_ready_on_channel: want 3259e82e, got 0d7d1111
+  ! cfg80211_remain_on_channel_expired: want 869a0d21, got 00146735
+  ! cfg80211_roamed: want 9116c5a2, got cd742b21
+  ! cfg80211_rx_mgmt: want 133a8dd1, got b1b48ae5
+  ! cfg80211_rx_unprot_mlme_mgmt: want 5576f673, got b5f49708
+  ! cfg80211_scan_done: want 407d0984, got 02037649
+  ! cfg80211_sched_scan_results: want fe42c997, got 687b6998
+  ! cfg80211_stop_iface: want 57bd2d24, got 587fac6c
+  ... and 585 more
+  (CRC 有偏差，已被 force-load 放行)
+
+##### 7e. module_layout 单点断言（诊断） #####
+  module_layout CRC = 0x75f8bdff   (原厂 0x9eada078)
+  WARN module_layout CRC 不同 —— 由 force-load 放行，内核将带 tainted 标记
 
 ##### 8. 触摸 config #####
   TOUCHSCREEN_NT36532_HOSTDL_SPI     CONFIG_TOUCHSCREEN_NT36532_HOSTDL_SPI=y
