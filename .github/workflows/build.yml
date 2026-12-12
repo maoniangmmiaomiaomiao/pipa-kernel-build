@@ -119,6 +119,17 @@ jobs:
           echo "=== 复核 bad_version 分支 ==="
           sed -n '/^bad_version:/,/^}/p' k/kernel/module.c
 
+      - name: Fix techpack/audio unused-function (-Werror)
+        run: |
+          # 用原厂 pipa_stock_defconfig 做基底后暴露：kona.c 的 cs35l41_init()
+          # 是 static 函数，7 处调用点全在 AUDIO_SM8250_FLAG / TARGET_PRODUCT_APOLLO /
+          # BOARD_XIAOMI_SM7250 条件块里，pipa 一个都不满足 → 变成死代码
+          # → clang -Werror=unused-function 判 error（函数体本身已是 #if 0 空壳）。
+          # 加 __maybe_unused，不改运行期行为，也不全局关 -Wunused-function。
+          python3 scripts/patch_audio_unused.py "$PWD/k"
+          echo "=== 复核 ==="
+          grep -n "cs35l41_init" k/techpack/audio/asoc/kona.c | head -3
+
       - name: Integrate miev (MIUI Event) driver
         run: |
           # cdev_tevent_* 由小米私有驱动 drivers/staging/miev 提供，未随 OSS 树发布。
