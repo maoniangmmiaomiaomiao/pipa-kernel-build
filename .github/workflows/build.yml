@@ -130,6 +130,20 @@ jobs:
           echo "=== 复核 ==="
           grep -n "cs35l41_init" k/techpack/audio/asoc/kona.c | head -3
 
+      - name: Fix techpack/camera void-return (-Werror)
+        run: |
+          # 原厂 config 组合下，techpack 里暴露上游把返回类型写丢的缺陷：
+          #   ../techpack/camera/drivers/cam_req_mgr/cam_mem_mgr.c:1006:3:
+          #   error: void function 'cam_mem_util_unmap' should not return a
+          #   value [-Wreturn-type]     （同样 :1017:3 / :1079:2）
+          # cam_mem_util_unmap() 声明成 static void，函数体却 return -EINVAL /
+          # return 0 / return rc。三处调用点（:1093 :1137 :1203）都是裸调用
+          # 忽略返回值，C 允许 -> 改 static int 零副作用。
+          # 脚本是通用的：遍历 techpack 下所有 .c，凡「static void 定义体内
+          # 出现 return <非空>」的逐个修，并在收尾复扫确认无残留；若发现函数被
+          # 当函数指针使用则拒绝改动并 FATAL，交人工判断。
+          python3 scripts/patch_void_return.py k techpack
+
       - name: Integrate miev (MIUI Event) driver
         run: |
           # cdev_tevent_* 由小米私有驱动 drivers/staging/miev 提供，未随 OSS 树发布。
