@@ -352,13 +352,21 @@ jobs:
           echo "=== 最终 LOCALVERSION ==="
           grep -E "^CONFIG_LOCALVERSION" out/.config
 
-      - name: Build kernel Image + DTB
+      - name: Build kernel Image
         run: |
           cd k
-          make $MAKE_ARGS -j"$(nproc)" 2>&1 | tee build.log
+          # 只构建 Image，不构建 dtbs。两个原因：
+          # 1) 我们刷入包严格不含 dtb（anykernel.sh 只 split_boot/flash_boot，
+          #    原厂 vendor_boot 里的 DT 原样保留），构建 DTB 纯属浪费。
+          # 2) 树里 arch/arm64/boot/dts/vendor/qcom/kona-v2.1-iot-rb5.dtsi:397
+          #    有 upstream 自带的 duplicate_label 缺陷（fsa4480 重复），
+          #    一旦 make 默认目标带上 dtbs 就会在 qrb5165-iot-rb5.dtb 上中止：
+          #      ERROR (duplicate_label): /soc/i2c@884000/fsa4480@43
+          #      make[1]: *** [Makefile:1403: dtbs] Error 2
+          #    显式指定 Image 目标即绕开，且不影响任何交付物。
+          make $MAKE_ARGS -j"$(nproc)" Image 2>&1 | tee build.log
           test -f out/arch/arm64/boot/Image
-          find out/arch/arm64/boot/dts -name '*.dtb' -exec cat {} + > out/arch/arm64/boot/dtb
-          ls -lh out/arch/arm64/boot/Image out/arch/arm64/boot/dtb
+          ls -lh out/arch/arm64/boot/Image
 
       - name: Apply KPM patch
         if: ${{ inputs.enable_kpm }}
