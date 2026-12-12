@@ -482,6 +482,47 @@ jobs:
               echo "(System.map 不存在)"
             fi
             echo
+            echo "##### 3a. su 钩子唯一性（4.19 ABI 回归门） #####"
+            # 背景：SUSFS 分支里 ksu_handle_stat / ksu_handle_faccessat 若仍按 GKI 的
+            # struct filename ** 写，会与非 SUSFS 分支的实现同时被编进去，链接期
+            # 不报错（不同 TU 无类型检查），运行期把用户指针当内核结构体解引用 → 崩。
+            # run86 的 Image 就是 stat/faccessat 各 2 份、devpts 0 份。
+            # 这里做强制门禁：7 个钩子必须「各出现且仅出现 1 次」，且不得有
+            # 遗留的 GKI 式实现痕迹。
+            if [ -f k/out/drivers/kernelsu/ksu_main.o ]; then
+              KOBJ=k/out/drivers/kernelsu/ksu_main.o
+            else
+              KOBJ=$(find k/out -name 'ksu_main.o' | head -1)
+            fi
+            if [ -n "$KOBJ" ] && [ -f "$KOBJ" ]; then
+              NMOBJ=$(command -v ${CROSS_COMPILE}nm || echo nm)
+              hook_fail=0
+              for sym in ksu_handle_stat ksu_handle_faccessat ksu_handle_devpts \
+                         ksu_handle_sys_reboot ksu_handle_sys_read \
+                         ksu_handle_input_handle_event ksu_handle_execveat; do
+                n=$("$NMOBJ" "$KOBJ" 2>/dev/null | grep -cw "$sym" || true)
+                if [ "$n" = "1" ]; then
+                  printf "  OK    %-36s 1\n" "$sym"
+                else
+                  printf "  FAIL  %-36s %s (期望 1)\n" "$sym" "$n"
+                  hook_fail=1
+                fi
+              done
+              # 共享实现必须存在（说明走了用户串 nofault 语义）
+              if "$NMOBJ" "$KOBJ" 2>/dev/null | grep -q "ksu_sucompat_user_common_susfs"; then
+                echo "  OK    ksu_sucompat_user_common_susfs 存在"
+              else
+                echo "  FAIL  ksu_sucompat_user_common_susfs 缺失"
+                hook_fail=1
+              fi
+              if [ "$hook_fail" != "0" ]; then
+                echo "::error::su 钩子 ABI 回归门未通过（详见上方 FAIL 行）"
+                exit 1
+              fi
+            else
+              echo "  SKIP  未找到 ksu_main.o，无法做钩子唯一性检查"
+            fi
+            echo
             echo "##### 3b. KPM 注入校验（查 Image 而非 System.map） #####"
             # patch_linux 在 Image 里追加一段引导代码，并在 Image 头后面塞入
             # KPM 元信息。判定依据：
