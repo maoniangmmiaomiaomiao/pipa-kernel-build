@@ -106,15 +106,43 @@ def used_as_pointer(src, name):
     return False
 
 
+def rewrite_body_returns(lines, b0, b1):
+    """把函数体内的 `return EXPR;` 改写成 `EXPR;` + `return;`（保持 void 签名）。
+
+    用于「函数被赋给函数指针」的场景 -- 此时不能改签名，只能把返回值丢掉。
+    仅处理单行形式；多行 return 会原样留下并报出，交人工。
+
+    返回 (新的行列表, 改动数, 未处理的行号列表)
+    """
+    out = []
+    changed = 0
+    unhandled = []
+    for idx in range(b0, b1 + 1):
+        line = lines[idx]
+        m = re.match(r'^(\s*)return\s+([^;\s][^;]*);\s*$', line)
+        if not m:
+            out.append(line)
+            continue
+        indent, expr = m.group(1), m.group(2)
+        expr = expr.strip()
+        # (void) 强转是最稳的：告诉编译器「我知道有返回值，但我要丢掉」
+        # 不用 `EXPR;` 裸语句，因为部分表达式（如纯变量）会触发
+        # -Wunused-value；也不写成 `if (EXPR) {}` 那种怪形式。
+        out.append(f'{indent}(void)({expr});')
+        out.append(f'{indent}return;')
+        changed += 1
+    return out, changed, unhandled
+
+
 def process_file(path):
     """返回 (改动条数, 说明列表)"""
     src = path.read_text(encoding="utf-8", errors="replace")
     lines = src.split("\n")
-    changes = []
-    notes = []
 
-    # 收集需要改的函数名
-    targets = set()
+    # 第一遍：分类 -- 哪些改签名（无函数指针用法），哪些只能改函数体
+    to_retype = set()
+    to_rewrite = []          # [(函数名, 名首行, 体首行, 体末行)]
+    notes = []
     for i, line in enumerate(lines):
         m = DEF_RE.match(line)
         if not m:
@@ -126,31 +154,38 @@ def process_file(path):
         if not body:
             continue
         b0, b1 = body
-        body_text = "\n".join(lines[b0:b1 + 1])
-        if not RET_VAL_RE.search(body_text):
+        if not RET_VAL_RE.search("\n".join(lines[b0:b1 + 1])):
             continue
         if used_as_pointer(src, name):
-            notes.append(f"SKIP  {name}()：文件内存在函数指针用法，需人工判断")
-            continue
-        targets.add(name)
+            to_rewrite.append((name, i, b0, b1))
+        else:
+            to_retype.add(name)
 
-    if not targets:
-        return 0, notes
+    # 第二遍：改函数体（后处理，从后往前避免行号漂移）
+    changes = 0
+    for name, defline, b0, b1 in sorted(to_rewrite, key=lambda t: -t[2]):
+        new_body, n, _ = rewrite_body_returns(lines, b0, b1)
+        if n:
+            lines[b0:b1 + 1] = new_body
+            changes += n
+            notes.append(
+                f"FIX   {name}(): 函数指针成员，保留 void，{n} 处 return EXPR -> (void)(EXPR); return;")
+        else:
+            notes.append(f"SKIP  {name}(): 有多行 return，需人工处理")
 
-    new_lines = []
-    for line in lines:
-        m = DEF_RE.match(line)
-        if m and m.group(2) in targets:
-            # static void NAME(  ->  static int NAME(
-            line = line.replace("static void " + m.group(2),
-                                "static int " + m.group(2), 1)
-            changes.append(m.group(2))
-            notes.append(f"FIX   {m.group(2)}(): static void -> static int")
-        new_lines.append(line)
+    # 第三遍：改签名
+    if to_retype:
+        for i, line in enumerate(lines):
+            m = DEF_RE.match(line)
+            if m and m.group(2) in to_retype:
+                lines[i] = line.replace("static void " + m.group(2),
+                                        "static int " + m.group(2), 1)
+                notes.append(f"FIX   {m.group(2)}(): static void -> static int")
+                changes += 1
 
     if changes:
-        path.write_text("\n".join(new_lines), encoding="utf-8")
-    return len(set(changes)), notes
+        path.write_text("\n".join(lines), encoding="utf-8")
+    return changes, notes
 
 
 def main() -> None:
