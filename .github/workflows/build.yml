@@ -12,7 +12,7 @@ on:
         type: boolean
         default: true
       enable_susfs:
-        description: "Enable SUSFS (tree already contains fs/susfs.c v1.5.7)"
+        description: "Enable SUSFS v2.3.0 (overlay replaces tree-native v1.5.7)"
         type: boolean
         default: true
 
@@ -107,6 +107,18 @@ jobs:
       - name: Align Nova <-> SUSFS v2.3.0 interfaces
         run: python3 scripts/align_nova_susfs.py "$PWD/k"
 
+      - name: Patch check_version() for vendor .ko CRC bypass
+        run: |
+          # 4.19 的 check_version() 在 CRC 不符时 bad_version: return 0，直接 -EINVAL，
+          # CONFIG_MODULE_FORCE_LOAD 完全无效（它只作用于 versindex==0 的分支）。
+          # 厂商 43 个闭源 .ko 都带 __versions 段，任一符号 CRC 偏差即拒载
+          # → 无声 / 无 WiFi / 无 exfat。
+          # 把 bad_version 改为 try_to_force_load()，配 MODULE_FORCE_LOAD=y 放行
+          # （内核打 TAINT_FORCED_MODULE，属预期）。
+          python3 scripts/patch_force_crc.py "$PWD/k"
+          echo "=== 复核 bad_version 分支 ==="
+          sed -n '/^bad_version:/,/^}/p' k/kernel/module.c
+
       - name: Integrate miev (MIUI Event) driver
         run: |
           # cdev_tevent_* 由小米私有驱动 drivers/staging/miev 提供，未随 OSS 树发布。
@@ -150,37 +162,69 @@ jobs:
           MAKE_ARGS="ARCH=arm64 SUBARCH=arm64 O=out CC=clang CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- CROSS_COMPILE_COMPAT=arm-linux-gnueabi- CLANG_TRIPLE=aarch64-linux-gnu-"
           echo "MAKE_ARGS=$MAKE_ARGS" >> "$GITHUB_ENV"
 
-          # ⚠ config 基底（关键修正）
-          # 树内 arch/arm64/configs/pipa_defconfig 只有 803 项，缺 1134 个原厂 =y，
-          # 其中 CONFIG_DYNAMIC_DEBUG 完全没提到 → 求解为 n → lib/dynamic_debug.o 不编译
-          # → __dynamic_pr_debug / __dynamic_dev_dbg 未导出
-          # → 35 个音频 .ko + qca_cld3 WLAN .ko 全部加载失败（无声无 WiFi）。
-          # 修法：用 configs/pipa_full_defconfig = pipa_defconfig(803) ∪ pipa_stock-defconfig(5308)
-          # （pipa_stock-defconfig 与真机 /proc/config.gz 逐行零差异，是原厂真配置）。
-          # 该合并文件已在本地用 conf --olddefconfig 实测可保住 DYNAMIC_DEBUG=y。
+          # ⚠ config 基底（决定性修正 #2）
+          # 用 configs/pipa_stock_defconfig.txt —— 树内原厂 .config（6533 行 / 5309 项）。
+          # 实证：它与真机 /proc/config.gz 逐行 diff 只差 1 行 CONFIG_MIEV=y，
+          # 而 MIEV 正是真机上 APatch 注入的内核模块留下的痕迹。
+          # ⇒ 这份文件就是原厂出厂 .config 的唯一权威版本。
+          #
+          # 为什么不用 configs/pipa_full_defconfig（上一版的错误）：
+          #   那是「树内 pipa_defconfig(804 行) ∪ pipa_stock-defconfig(6533 行)」的并集，
+          #   比原厂多塞了 37 个 =y，其中两个是硬伤：
+          #     · CONFIG_EXFAT_FS=y     —— 真机 /vendor/lib/modules/exfat.ko 已提供，
+          #                                内建 + 模块 = 重复注册 exfat_fs_type，mount 报 -EBUSY
+          #     · CONFIG_QCA_CLD_WLAN=y —— 真机 qca_cld3_wlan.ko 已提供，同理重复注册
+          #   另有 42 项值与原厂不同，会改变 genksyms 对导出符号类型的哈希，
+          #   使 1105 个 CRC 整体偏离 → 厂商 43 个闭源 .ko 全部拒载。
+          #
+          # 原则：原厂 .config 已把「哪些驱动内建 / 哪些交给 vendor .ko」分好了，
+          #       我们只加原厂没有的新功能（KSU / KPM / SUSFS / miev），不动其余。
           mkdir -p out
-          cp ../configs/pipa_full_defconfig out/.config
+          cp ../configs/pipa_stock_defconfig.txt out/.config
+          echo "=== 基底: 树内 pipa_stock-defconfig（= 原厂出厂 .config） ==="
+          grep -cE '^(CONFIG_[A-Z0-9_]+=|# CONFIG_[A-Z0-9_]+ )' out/.config
 
+          # ── 只做「加法」：原厂有的 5309 项一个都不动 ──────────────────────
+          # 上一版我在这里写了一大堆 -e/-d，其中真正有害的三条必须说明：
+          #   · -d MI_MEMORY_SYSFS —— 原厂 =y，关掉会让 MIUI 性能面板 / 内存统计接口消失
+          #   · -d DEBUG_FS        —— 原厂本来就 n，写了是空操作，但掩盖了「我们在乱动」的事实
+          #   · -e PERF_HUMANTASK / -e KPERF events / -e RTMM / -e PERF_HELPER
+          #       这四个符号在 liyafe 树里根本没有 Kconfig 定义（grep 全树 0 命中），
+          #       scripts/config 会直接报错或静默忽略 → 属于噪声。
+          #
+          # liyafe 的 Lineage 移植树把小米私有 Kconfig 挪到了 drivers/xiaomi/Kconfig，
+          # 并套了 `depends on BOARD_XIAOMI` + `if XIAOMI_MIUI` 两层门控。
+          # 而原厂 .config 里既没有 BOARD_XIAOMI 也没有 XIAOMI_MIUI
+          #   （原厂 Kconfig 里 PACKAGE_RUNTIME_INFO 等没有这两层门控）。
+          # ⇒ 必须显式补开这两个门控，否则 olddefconfig 会把
+          #   PACKAGE_RUNTIME_INFO / MIGT / MILLET / MIHW / SF_BINDER / BINDER_OPT /
+          #   PERF_CRITICAL_RT_TASK / MIUI_ZRAM_MEMORY_TRACKING 这些原厂 =y 全部静默丢弃。
+          #   这是「满血」能否成立的关键一步，后面有断言兜底。
           scripts/config --file out/.config \
+            -e BOARD_XIAOMI -e XIAOMI_MIUI \
             -e KSU -e KSU_FEATURE_ADBROOT -d KSU_DEBUG \
             -d KSU_SUSFS -d KSU_SUSFS_SUS_PATH -d KSU_SUSFS_SUS_MOUNT -d KSU_SUSFS_SUS_KSTAT \
             -d KSU_SUSFS_SPOOF_UNAME -d KSU_SUSFS_ENABLE_LOG -d KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
             -d KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG -d KSU_SUSFS_OPEN_REDIRECT -d KSU_SUSFS_SUS_MAP \
             -d KSU_SUSFS_PRIORITY_UID_FILTER \
-            -e THREAD_INFO_IN_TASK \
-            -e KALLSYMS -e KALLSYMS_ALL \
-            --set-str STATIC_USERMODEHELPER_PATH /system/bin/micd \
-            -e PERF_CRITICAL_RT_TASK -e SF_BINDER -e OVERLAY_FS -d DEBUG_FS \
-            -e MIGT -e MIGT_ENERGY_MODEL -e MIHW -e PACKAGE_RUNTIME_INFO \
-            -e BINDER_OPT -e KPERFEVENTS -e MILLET -e PERF_HUMANTASK \
-            -d LTO_CLANG -d LOCALVERSION_AUTO -e XIAOMI_MIUI \
-            -d MI_MEMORY_SYSFS -e TASK_DELAY_ACCT -e MIUI_ZRAM_MEMORY_TRACKING \
+            -d LTO_CLANG \
             -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH \
-            -e MI_FRAGMENTION -e PERF_HELPER -e BOOTUP_RECLAIM -e MI_RECLAIM -e RTMM
-          # KPROBES: 跟随原厂 pipa_stock-defconfig:619 的 "# CONFIG_KPROBES is not set"。
-          # 注：真机当前 /proc/config.gz 里的 KPROBES=y 是 APatch 改过的，不是原厂值。
-          # KPM 在 KPROBES=n 下仍完整可用，只是不导出 struct kprobe 布局
-          # （kpm/super_access.c:97,181 的 #ifdef 分支）。
+            -e MODULE_FORCE_LOAD
+          # 注意 MODULE_FORCE_LOAD：原厂是 "# CONFIG_MODULE_FORCE_LOAD is not set"，这是故意偏离。
+          # 它配合 kernel/module.c 的 bad_version patch，让 CRC 不符的厂商 .ko 走
+          # try_to_force_load() 放行，而不是 -EINVAL。没有这个 patch，FORCE_LOAD 对
+          # 已带 __versions 段的 .ko 完全无效（详见 scripts/patch_force_crc.py 头部注释）。
+          #
+          # 其余全部靠「原厂 .config 里本来就有」：
+          #   THREAD_INFO_IN_TASK / KALLSYMS / KALLSYMS_ALL / OVERLAY_FS /
+          #   STATIC_USERMODEHELPER_PATH=/system/bin/micd / MI_RECLAIM / BOOTUP_RECLAIM /
+          #   TASK_DELAY_ACCT / MIUI_ZRAM_MEMORY_TRACKING / MODVERSIONS …… 全是 y，
+          #   不需要也不应该重写 —— 每多写一条，就多一次与真机偏离的机会。
+          #
+          # KPROBES: 跟随原厂 pipa_stock-defconfig 的 "# CONFIG_KPROBES is not set"。
+          #   注：真机当前 /proc/config.gz 里的 KPROBES=y 是 APatch 改过的，不是原厂值。
+          #   KPM 在 KPROBES=n 下仍完整可用，只是不导出 struct kprobe 布局
+          #   （kpm/super_access.c:97,181 的 #ifdef 分支）。
 
           if [ "${{ inputs.enable_kpm }}" = "true" ]; then
             scripts/config --file out/.config -e KPM
@@ -220,25 +264,91 @@ jobs:
 
           make $MAKE_ARGS olddefconfig
           echo "=== 关键开关 ==="
-          grep -E "^CONFIG_(KSU|KPM|KALLSYMS|KALLSYMS_ALL|XIAOMI_MIUI|MODVERSIONS|LOCALVERSION|QCA_CLD_WLAN|EXFAT_FS|THREAD_INFO_IN_TASK)=" out/.config
+          grep -E "^CONFIG_(KSU|KPM|KALLSYMS|KALLSYMS_ALL|XIAOMI_MIUI|BOARD_XIAOMI|MODVERSIONS|LOCALVERSION|QCA_CLD_WLAN|EXFAT_FS|THREAD_INFO_IN_TASK)=" out/.config || true
           echo "=== SUSFS 开关 ==="
           grep -E "^CONFIG_KSU_SUSFS" out/.config || echo "(none)"
-          echo "=== 确认无 vendor .ko 依赖：MODULES 与 built-in 驱动 ==="
+          echo "=== MODULES (=m) 数量（应为 6，原厂值） ==="
           grep -cE "^CONFIG_.*=m$" out/.config || true
 
-          # 伪装内核版本串为原厂值（应用兼容性/检测规避）
-          # 原厂: 4.19.157-perf-g240e1d0a5f52
-          scripts/config --file out/.config \
-            --set-str LOCALVERSION ""
+          # ── 门控断言：XIAOMI_MIUI 一旦被 olddefconfig 丢掉，上表就会崩 ──────
+          # 这一步是「满血」的守门员。历史上我们因为没有它，
+          # 白跑了两轮 Actions，产物看起来编译成功、实际所有 MIUI 私有驱动都被裁掉。
+          #
+          # 断言表只写 liyafe 树里「确有 Kconfig 定义」且「原厂 .config 确为 y」的符号。
+          # 已逐一定位定义位置：
+          #   drivers/xiaomi/Kconfig : XIAOMI_MIUI PACKAGE_RUNTIME_INFO MIGT MILLET
+          #                            MIGT_ENERGY_MODEL PERF_CRITICAL_RT_TASK SF_BINDER
+          #                            MIUI_ZRAM_MEMORY_TRACKING
+          #   arch/arm64/Kconfig.platforms : BOARD_XIAOMI (menu "Xiaomi Family", 无 default)
+          #   drivers/android/Kconfig : BINDER_OPT
+          #   drivers/misc/Kconfig    : BOOTUP_RECLAIM
+          #   init/Kconfig            : TASK_DELAY_ACCT
+          #   drivers/xiaomi/fragmention/Kconfig : MI_FRAGMENTION
+          #   arch/arm64/Kconfig      : MODVERSIONS THREAD_INFO_IN_TASK（由 Makefile/Kconfig 标准项提供）
+          #
+          # 故意不放进断言的三个（原厂 .config 有 =y，但 liyafe 树无 Kconfig 定义）：
+          #   MIHW / MI_RECLAIM / MI_MEMORY_SYSFS —— 小米原厂树独有，移植树没有对应实现。
+          #   olddefconfig 会直接删掉这三行（不是置 n）。放进来必然误报失败。
+          #   等价物：MI_RECLAIM → mm/Kconfig 的 PROCESS_RECLAIM（default y，自动开启）。
+          echo "=== MIUI 私有特性存活断言 ==="
+          MISSING=""
+          for sym in BOARD_XIAOMI XIAOMI_MIUI PACKAGE_RUNTIME_INFO MIGT MIGT_ENERGY_MODEL \
+                     MILLET SF_BINDER BINDER_OPT PERF_CRITICAL_RT_TASK \
+                     BOOTUP_RECLAIM TASK_DELAY_ACCT MIUI_ZRAM_MEMORY_TRACKING \
+                     MODVERSIONS THREAD_INFO_IN_TASK; do
+            if ! grep -qx "CONFIG_${sym}=y" out/.config; then
+              echo "  ✗ CONFIG_${sym} 丢失或非 y"
+              MISSING="$MISSING $sym"
+            fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "FATAL: 以下原厂 MIUI 特性被 olddefconfig 裁掉:$MISSING"
+            echo "      多半是 BOARD_XIAOMI / XIAOMI_MIUI 门控没生效。"
+            exit 1
+          fi
+          echo "  ✓ 14 项 MIUI 私有特性全部存活"
+
+          # 必须保持 =n 的项（开错会导致行为偏离）
+          # KPROBES：原厂 n，真机 /proc/config.gz 里的 y 是 APatch 改的。
+          # PERF_HUMANTASK：原厂 n。
+          # DEBUG_FS：原厂 n（注意：真机当前也可能被模改过，以原厂 .config 为准）。
+          for sym in DEBUG_FS KPROBES PERF_HUMANTASK; do
+            if grep -qx "CONFIG_${sym}=y" out/.config; then
+              echo "FATAL: CONFIG_${sym} 不应为 y（与真机原厂值不符）"
+              exit 1
+            fi
+          done
+          echo "  ✓ DEBUG_FS / KPROBES / PERF_HUMANTASK 保持 =n"
+          # EXFAT_FS / QCA_CLD_WLAN 必须保持未内建：真机靠 /vendor/lib/modules 里的
+          # exfat.ko / qca_cld3_wlan.ko，内建会导致重复注册。
+          for sym in EXFAT_FS QCA_CLD_WLAN; do
+            if grep -qx "CONFIG_${sym}=y" out/.config; then
+              echo "FATAL: CONFIG_${sym} 必须由 vendor .ko 提供，不能内建"
+              exit 1
+            fi
+          done
+          echo "  ✓ EXFAT_FS / QCA_CLD_WLAN 未内建（交给 vendor .ko）"
+
+          # ── 伪装内核版本串为原厂精确值 ────────────────────────────────────
+          # 原厂 uname -r: 4.19.157-perf-g240e1d0a5f52
+          #   "4.19.157"        ← Makefile 的 VERSION/PATCHLEVEL/SUBLEVEL，动不了也不用动
+          #   "-perf"           ← 原厂 CONFIG_LOCALVERSION
+          #   "-g240e1d0a5f52"  ← 原厂是 LOCALVERSION_AUTO 从 240e1d0a5f52 这个 commit 自动生成
+          #
+          # 我们的树不是那个 commit（liyafe 的 Lineage 移植树），
+          # 若保留 LOCALVERSION_AUTO=y，串会变成 -g<我们的hash> → vermagic 不符 → 厂商 .ko 全拒。
+          # 所以：关掉 AUTO，把 "-perf-g240e1d0a5f52" 整段硬写进 LOCALVERSION。
+          # 上一版这里写的是 --set-str LOCALVERSION ""，那会得到裸 "4.19.157"，同样是错的。
           scripts/config --file out/.config -d LOCALVERSION_AUTO
+          scripts/config --file out/.config --set-str LOCALVERSION "-perf-g240e1d0a5f52"
           echo "=== 伪装后 LOCALVERSION ==="
           grep -E "^CONFIG_LOCALVERSION" out/.config
 
           # 二次 olddefconfig 让改动落地
           make $MAKE_ARGS olddefconfig >/dev/null 2>&1 || true
-          # olddefconfig 后重新写入，确保生效
-          scripts/config --file out/.config --set-str LOCALVERSION ""
+          # olddefconfig 后重新写入，确保生效（LOCALVERSION 不会被 Kconfig 覆盖，但 AUTO 会）
           scripts/config --file out/.config -d LOCALVERSION_AUTO
+          scripts/config --file out/.config --set-str LOCALVERSION "-perf-g240e1d0a5f52"
           echo "=== 最终 LOCALVERSION ==="
           grep -E "^CONFIG_LOCALVERSION" out/.config
 
@@ -353,26 +463,28 @@ jobs:
               echo "  SKIP 未找到 configs/vendor_ko_undef.txt"
             fi
             echo
-            echo "##### 7d. 厂商 .ko CRC 契约校验（决定性） #####"
-            # check_version() 是硬闸门：versions[i].crc != 内核 __kcrctab 值 即拒载。
-            # CRC 由 genksyms 按「导出符号的类型 / 字段类型序列」哈希，
-            # 与 sizeof 无关 —— 补 padding 让 struct module 凑到 832 无法修复 CRC。
-            # 唯一可接受：Module.symvers 中 1105 个符号 CRC 与原厂 .ko 需求表逐项相等。
+            echo "##### 7d. 厂商 .ko CRC 契约校验（诊断，非致命） #####"
+            # 本版已 patch kernel/module.c 的 bad_version -> try_to_force_load()，
+            # 且 CONFIG_MODULE_FORCE_LOAD=y，因此 CRC 不符不再阻断厂商 .ko 加载。
+            # 此处降级为诊断：CRC 全对是最好情况（说明 config 与真机完全同构）；
+            # 有偏差也能跑，但会打 TAINT_FORCED_MODULE，且理论上存在类型误配风险。
             if [ -f k/out/Module.symvers ]; then
               echo "  Module.symvers 行数: $(wc -l < k/out/Module.symvers)"
-              python3 verify/verify_crc.py k/out/Module.symvers || fail=1
+              python3 verify/verify_crc.py k/out/Module.symvers || echo "  (CRC 有偏差，已被 force-load 放行)"
             else
               echo "  FATAL: k/out/Module.symvers 不存在，无法校验 CRC 契约"
               fail=1
             fi
             echo
-            echo "##### 7e. module_layout 单点断言 #####"
+            echo "##### 7e. module_layout 单点断言（诊断） #####"
             ml=$(awk '$2=="module_layout"{print $1; exit}' k/out/Module.symvers 2>/dev/null || true)
-            echo "  module_layout CRC = ${ml:-<未导出>}   (期望 0x9eada078)"
+            echo "  module_layout CRC = ${ml:-<未导出>}   (原厂 0x9eada078)"
             if [ "$ml" = "0x9eada078" ]; then
-              echo "  OK   module_layout CRC 与原厂一致"
+              echo "  OK   module_layout CRC 与原厂一致（理想）"
+            elif [ -n "$ml" ]; then
+              echo "  WARN module_layout CRC 不同 —— 由 force-load 放行，内核将带 tainted 标记"
             else
-              echo "  FATAL module_layout CRC 不匹配 —— 全部厂商 .ko 将 disagrees about version of symbol module_layout"
+              echo "  FATAL module_layout 未导出 —— 所有 .ko 都无法加载"
               fail=1
             fi
             echo
