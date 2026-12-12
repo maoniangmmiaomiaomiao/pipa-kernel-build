@@ -353,6 +353,29 @@ jobs:
               echo "  SKIP 未找到 configs/vendor_ko_undef.txt"
             fi
             echo
+            echo "##### 7d. 厂商 .ko CRC 契约校验（决定性） #####"
+            # check_version() 是硬闸门：versions[i].crc != 内核 __kcrctab 值 即拒载。
+            # CRC 由 genksyms 按「导出符号的类型 / 字段类型序列」哈希，
+            # 与 sizeof 无关 —— 补 padding 让 struct module 凑到 832 无法修复 CRC。
+            # 唯一可接受：Module.symvers 中 1105 个符号 CRC 与原厂 .ko 需求表逐项相等。
+            if [ -f k/out/Module.symvers ]; then
+              echo "  Module.symvers 行数: $(wc -l < k/out/Module.symvers)"
+              python3 verify/verify_crc.py k/out/Module.symvers || fail=1
+            else
+              echo "  FATAL: k/out/Module.symvers 不存在，无法校验 CRC 契约"
+              fail=1
+            fi
+            echo
+            echo "##### 7e. module_layout 单点断言 #####"
+            ml=$(awk '$2=="module_layout"{print $1; exit}' k/out/Module.symvers 2>/dev/null || true)
+            echo "  module_layout CRC = ${ml:-<未导出>}   (期望 0x9eada078)"
+            if [ "$ml" = "0x9eada078" ]; then
+              echo "  OK   module_layout CRC 与原厂一致"
+            else
+              echo "  FATAL module_layout CRC 不匹配 —— 全部厂商 .ko 将 disagrees about version of symbol module_layout"
+              fail=1
+            fi
+            echo
             echo "##### 8. 触摸 config #####"
             for d in TOUCHSCREEN_NT36532_HOSTDL_SPI TOUCHSCREEN_XIAOMI_TOUCHFEATURE ARCH_KONA; do
               printf "  %-34s %s\n" "$d" "$(grep -E "^CONFIG_$d=" "$CFG" | head -1)"
