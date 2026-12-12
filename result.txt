@@ -1,27 +1,33 @@
-=== build Sat Dec 12 08:35:40 UTC 2026 ===
+=== build Sat Dec 12 10:19:10 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 49594064 Dec 12 08:35 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 49594064 Dec 12 10:19 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 12 08:20:27 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 12 09:58:25 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
-System.map 符号总数: 154597
-  OK    ksu_handle_umount @ ffffff8010ed18f4
-  OK    ksu_supercall_handle_ioctl @ ffffff8010ed05b4
-  OK    ksu_install_fd @ ffffff8010ed06e0
+System.map 符号总数: 154644
+  OK    ksu_handle_umount @ ffffff8010ecd5b4
+  OK    ksu_supercall_handle_ioctl @ ffffff8010ecc274
+  OK    ksu_install_fd @ ffffff8010ecc3a0
   OK    susfs_init @ ffffff80102fcafc
   OK    susfs_add_sus_path @ ffffff80102f864c
-  MISS  kpm_control
+
+##### 3b. KPM 注入校验（查 Image 而非 System.map） #####
+  KernelPatch      7
+  kernelpatch      7
+  kpatch           0
+  kpm_             19
+  OK    KPM 特征串存在（二进制注入成功）
 
 ##### 4. dtb #####
 (无独立 dtb，正常)
 
 ##### 5. built-in / module 统计 #####
-built-in(=y): 1823
+built-in(=y): 1824
 module(=m)  : 8
 
 ##### 6. 开机关键 config #####
@@ -55,51 +61,29 @@ module(=m)  : 8
   module_layout                OK   
 
 ##### 7b2. miev (MIUI Event) 导出符号 #####
-  cdev_tevent_alloc            MISS 
-FATAL: miev 符号 cdev_tevent_alloc 缺失，3 个音频模块将加载失败
-  cdev_tevent_add_int          MISS 
-FATAL: miev 符号 cdev_tevent_add_int 缺失，3 个音频模块将加载失败
-  cdev_tevent_add_str          MISS 
-FATAL: miev 符号 cdev_tevent_add_str 缺失，3 个音频模块将加载失败
-  cdev_tevent_write            MISS 
-FATAL: miev 符号 cdev_tevent_write 缺失，3 个音频模块将加载失败
-  cdev_tevent_destroy          MISS 
-FATAL: miev 符号 cdev_tevent_destroy 缺失，3 个音频模块将加载失败
-  write_kbuf                   MISS 
-FATAL: miev 符号 write_kbuf 缺失，3 个音频模块将加载失败
+  cdev_tevent_alloc            OK   
+  cdev_tevent_add_int          OK   
+  cdev_tevent_add_str          OK   
+  cdev_tevent_write            OK   
+  cdev_tevent_destroy          OK   
+  write_kbuf                   OK   
 
 ##### 7c. 厂商 .ko undef 全量交叉校验 #####
-  由 System.map 提取导出符号: 13139
-  清单 1,513 个符号；内核导出表 13,139
-  已知闭源缺口 0；模块间自解析 17
-  FATAL 仍有 11 个未解释的缺失：
-    afe_get_topology
-    aw_send_afe_cal_apr
-    aw_send_afe_rx_module_enable
-    aw_send_afe_tx_module_enable
-    aw_set_port_id
-    cdev_tevent_add_int
-    cdev_tevent_add_str
-    cdev_tevent_alloc
-    cdev_tevent_destroy
-    cdev_tevent_write
-    register_kobj_under_mmsysfs
+  由 System.map 提取导出符号: 13145
+  清单 1,513 个符号；内核导出表 13,145
+  已知闭源缺口 0；模块间自解析 23  [内置导出者表（未提供 perko.json）]
+  OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖
 
 ##### 7d. 厂商 .ko CRC 契约校验（诊断，非致命） #####
-  Module.symvers 行数: 13139
-new kernel exports : 13139 symbols
+  Module.symvers 行数: 13145
+new kernel exports : 13145 symbols
 factory needs      : 1105 symbols
 
 ==============================================================
-VERDICT: FAIL — 21 missing, 665 CRC mismatch
+VERDICT: FAIL — 16 missing, 670 CRC mismatch
 ==============================================================
 
-### MISSING SYMBOLS (21) — kernel does not export them:
-  - cdev_tevent_add_int
-  - cdev_tevent_add_str
-  - cdev_tevent_alloc
-  - cdev_tevent_destroy
-  - cdev_tevent_write
+### MISSING SYMBOLS (16) — kernel does not export them:
   - mpq_adapter_get
   - mpq_adapter_get_stream_if
   - mpq_adapter_register_stream_if
@@ -117,7 +101,7 @@ VERDICT: FAIL — 21 missing, 665 CRC mismatch
   - mpq_streambuffer_pkt_write
   - mpq_streambuffer_terminate
 
-### CRC MISMATCH (665) — symbol exists but ABI differs:
+### CRC MISMATCH (670) — symbol exists but ABI differs:
   ! PDE_DATA: want d38b07a3, got 2db4a53d
   ! __alloc_pages_nodemask: want 96e7c05b, got 06a2e6e0
   ! __alloc_skb: want a3eed096, got 9b39810a
@@ -176,6 +160,11 @@ VERDICT: FAIL — 21 missing, 665 CRC mismatch
   ! cdev_add: want c4ed5538, got 8d6794d5
   ! cdev_del: want 92bf2582, got 21b6cd57
   ! cdev_init: want fa80711f, got 5438ea56
+  ! cdev_tevent_add_int: want 4adf70c8, got 3e24b11e
+  ! cdev_tevent_add_str: want 65d7dc25, got 6e9ee28a
+  ! cdev_tevent_alloc: want 04071551, got 92ba58b6
+  ! cdev_tevent_destroy: want 2efdafc8, got 400f7ce1
+  ! cdev_tevent_write: want 74b3b77c, got d9e48cd4
   ! cfg80211_ch_switch_notify: want 528d3926, got 48898007
   ! cfg80211_connect_done: want 29fd84b4, got 07b2e746
   ! cfg80211_del_sta_sinfo: want f26448c7, got f4a58c83
@@ -193,12 +182,7 @@ VERDICT: FAIL — 21 missing, 665 CRC mismatch
   ! cfg80211_ready_on_channel: want 3259e82e, got 0d7d1111
   ! cfg80211_remain_on_channel_expired: want 869a0d21, got 00146735
   ! cfg80211_roamed: want 9116c5a2, got cd742b21
-  ! cfg80211_rx_mgmt: want 133a8dd1, got b1b48ae5
-  ! cfg80211_rx_unprot_mlme_mgmt: want 5576f673, got b5f49708
-  ! cfg80211_scan_done: want 407d0984, got 02037649
-  ! cfg80211_sched_scan_results: want fe42c997, got 687b6998
-  ! cfg80211_stop_iface: want 57bd2d24, got 587fac6c
-  ... and 585 more
+  ... and 590 more
   (CRC 有偏差，已被 force-load 放行)
 
 ##### 7e. module_layout 单点断言（诊断） #####
