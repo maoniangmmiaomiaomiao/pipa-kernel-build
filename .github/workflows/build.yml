@@ -144,6 +144,17 @@ jobs:
           # 当函数指针使用则拒绝改动并 FATAL，交人工判断。
           python3 scripts/patch_void_return.py k techpack
 
+      - name: Fix camera missing decl (cam_mem_put_cpu_buf)
+        run: |
+          # cam_mem_put_cpu_buf() 在 cam_mem_mgr.c:1097 有定义且 :1148 EXPORT_SYMBOL，
+          # 包含链也完整（cam_eeprom_core.c -> cam_eeprom_core.h -> cam_eeprom_dev.h
+          # -> cam_mem_mgr.h -> cam_mem_mgr_api.h），唯独 cam_mem_mgr_api.h
+          # 只声明了 get 漏了 put（:90 只有 cam_mem_get_cpu_buf）。上游笔误。
+          # 不补则 cam_eeprom_core.c:1102/:1115/:1124/:1133 报
+          #   error: implicit declaration of function 'cam_mem_put_cpu_buf'
+          #   [-Werror,-Wimplicit-function-declaration]
+          python3 scripts/patch_camera_missing_decl.py k
+
       - name: Integrate miev (MIUI Event) driver
         run: |
           # cdev_tevent_* 由小米私有驱动 drivers/staging/miev 提供，未随 OSS 树发布。
