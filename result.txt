@@ -1,15 +1,15 @@
-=== build Sat Dec 12 19:16:38 UTC 2026 ===
+=== build Thu Dec 17 16:36:58 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 49594064 Dec 12 19:16 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 49594064 Dec 17 16:36 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervm6a5jo) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 12 18:55:42 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervmqxpcs) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Thu Dec 17 16:15:40 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
-System.map 符号总数: 154646
+System.map 符号总数: 154655
   OK    ksu_handle_umount @ ffffff8010eca5c4
   OK    ksu_supercall_handle_ioctl @ ffffff8010ec9284
   OK    ksu_install_fd @ ffffff8010ec93b0
@@ -81,7 +81,7 @@ module(=m)  : 8
 ##### 7c. 厂商 .ko undef 全量交叉校验 #####
   由 System.map 提取导出符号: 13145
   清单 1,513 个符号；内核导出表 13,145
-  已知闭源缺口 0；模块间自解析 23  [内置导出者表（未提供 perko.json）]
+  已知闭源缺口 0；模块间自解析 23  [perko.json 精确判定]
   OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖
 
 ##### 7d. 厂商 .ko CRC 契约校验（诊断，非致命） #####
