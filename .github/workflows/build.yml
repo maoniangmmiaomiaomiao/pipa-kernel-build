@@ -549,29 +549,19 @@ jobs:
           # arm64 Image 头自洽：patch_linux 是编译后二进制注入，且不回写头字段。
           # run #88 实测：文件 49,594,064 B，header.image_size = 62,836,736 B
           # （大 13.2MB）。任何信任 image_size 的使用方都会读到文件尾之外。
+          #
+          # 这里复用 verify/image_sanity.py，不再内联一份判断逻辑。
+          # 教训（2026-12-17）：上一版在这里内联了一份 flags 检查，按 5.x 语义
+          # 判 bit2 == 1，而 4.19 的 flags 是 (BE<<0)|(PAGE_SIZE<<1)|(PHYS_BASE<<3)，
+          # 4K 页对应 bit1。修正了 image_sanity.py 却漏了这份副本，
+          # 于是两次构建都在这一步被自己的错判卡死。
+          # 同一逻辑只留一处，就不会再出现「改了一处、漏了另一处」。
           echo "=== arm64 Image 头自洽校验 ==="
-          python3 - <<'PY'
-          import struct, sys
-          b = open('oImage','rb').read()
-          magic = b[0x38:0x3c]
-          if magic != b'ARMd':
-              sys.exit(f"FATAL: 不是 arm64 Image（magic={magic!r}，期望 b'ARMd'）")
-          text_offset, image_size, flags = struct.unpack_from('<QQQ', b, 8)
-          print(f"  text_offset = 0x{text_offset:x}")
-          print(f"  image_size  = {image_size} (0x{image_size:x})")
-          print(f"  file size   = {len(b)} (0x{len(b):x})")
-          print(f"  flags       = 0x{flags:x}  (bit2=0x4 -> 4K pages, bit3=0x8 -> relocatable)")
-          if not (flags & 0x4):
-              sys.exit("FATAL: flags 未声明 4K pages")
-          if image_size > len(b):
-              # 这是已知缺陷：patch_linux 注入后不同步头字段。
-              # 不判死（AK3/magiskboot 走 mkbootimg 路径不读 image_size），
-              # 但必须显式记录，否则下次排查会被这个数字误导。
-              print(f"  WARN header.image_size 比文件大 {image_size-len(b)} B —— "
-                    f"patch_linux 注入后未回写头字段（已记录，非致命）")
-          else:
-              print("  OK   header.image_size <= file size")
-          PY
+          SANITY_ARGS=""
+          if [ "${{ inputs.enable_susfs }}" != "true" ]; then
+            SANITY_ARGS="--no-susfs"
+          fi
+          python3 "$GITHUB_WORKSPACE/verify/image_sanity.py" oImage $SANITY_ARGS
 
           rm -f Image patch_linux && mv oImage Image
           ls -lh Image
