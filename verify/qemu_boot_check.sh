@@ -3,6 +3,26 @@
 # 用法: ./qemu_boot_check.sh /path/to/Image [RAM_MB]
 # 原理: QEMU virt + cortex-a72(与原机同核) 跑内核，45s 后 dump 物理内存 0x40000000 起 32MB，
 #       4.19 printk 缓冲是字典压缩格式，但静态串与首段明文可读，据此判断启动进度。
+#
+# ############################################################
+# ⚠ 2026-12-17 实测：本脚本对 pipa 树**结构性无效**，CI 不再调用它。
+#
+# 本树的 console 是高通专有的 CONFIG_SERIAL_MSM_GENI_CONSOLE=y，
+# 而 QEMU virt 的串口是 PL011；CONFIG_SERIAL_AMBA_PL011 与 CONFIG_SERIAL_8250
+# 都没配置 —— 内核在 QEMU 上即便正常启动也打不出任何字符，earlycon 同理。
+#
+# 用 run #88 真实产物（49,594,064 B）实测的结果：
+#   · 版本串命中 1 处 -> 镜像确实被加载
+#   · 下面 10 项判据里除「内核已加载」外全部 MISS
+#   · QMP 采样 PC 三次恒定在同一地址
+#   · 判定表 1/10
+# 这个 1/10 既可能是「内核真坏了」，也可能是「没有 console 所以静默」，
+# 两者无法区分。把它当启动门禁只会产生恒假红或（放宽判据后）恒假绿。
+#
+# 保留本脚本是为了留下这条排查路径本身（换非高通专有的树时可能有用）。
+# 当前 CI 用 verify/image_sanity.py + verify/config_drift.py 做静态门禁；
+# 真正的启动验证只能在真机上用 `fastboot boot` 做，见 README-FLASH.md。
+# ############################################################
 set -u
 IMAGE="${1:?need Image path}"
 RAM="${2:-512}"

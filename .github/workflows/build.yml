@@ -3,10 +3,13 @@ name: Build pipa 4.19.157 · SukiSU Nova + KPM (liyafe1997 sm8250_mod base)
 on:
   workflow_dispatch:
     inputs:
-      force_rebuild:
-        description: "Force full rebuild (ignore ccache)"
-        type: boolean
-        default: false
+      # 注：旧版这里有个 force_rebuild 输入，描述是 "Force full rebuild (ignore ccache)"。
+      # 但它只在声明处出现过一次，workflow 里没有任何一步读它；
+      # 同时 ccache 只出现在 apt 依赖列表里，从未设置 CCACHE_DIR 或用 ccache 包装 CC。
+      # 也就是说这个开关从来没起过作用，每次构建都是全量重编（300 分钟 timeout 的
+      # 主要压力来源）。与其留一个假装能用的开关，不如删掉。
+      # 真要接 ccache，需要做：actions/cache 缓存 ~/.ccache +
+      # 把 CC 换成 "ccache clang"。那属于独立的性能改造，不应混在修 bug 里。
       enable_kpm:
         description: "Enable KPM"
         type: boolean
@@ -22,6 +25,23 @@ permissions:
 env:
   KERNEL_REPO: https://github.com/liyafe1997/kernel_xiaomi_sm8250_mod.git
   KERNEL_BRANCH: android15-lineage22-mod
+  # ⚠ 必须钉死 commit，不能用浮动分支头。
+  #
+  # 原因：susfs-v2.3.0/files/ 里的 9 个核心 VFS 文件（fs/namei.c、fs/dcache.c、
+  # fs/namespace.c、fs/stat.c、fs/statfs.c、fs/readdir.c、fs/proc/fd.c、
+  # fs/proc/task_mmu.c、fs/notify/fdinfo.c）是**整文件覆盖**，不是 patch。
+  # 这些文件来自另一棵 4.19 树（TxGoldenstar），覆盖掉的是一棵 4.19.325 树的
+  # 同名文件。只要上游分支头一漂移，覆盖就会把上游的新改动静默抹掉 ——
+  # 编译照过，行为却是两棵树的杂交体。
+  #
+  # fs/namei.c / fs/dcache.c 是挂载根文件系统的必经路径，在 start_kernel 早期
+  # 就调用。这里一旦错配，崩在 console 起来之前，设备表现为「第一屏 1-2 秒后
+  # 踢进 fastboot、无解锁警告、recovery 也进不去」，与内核 panic 可区分。
+  #
+  # 95509e4e = run #88 实际构建时用的分支头。它的父提交链改动过 defconfig
+  # （LZ4->ZSTD ZRAM），所以不能随便往前退。要升级基线，先改这里，
+  # 再重跑 verify/ 全套 + QEMU 冒烟。
+  KERNEL_COMMIT: 95509e4e0997
   AK3_REPO: https://github.com/liyafe1997/AnyKernel3.git
   AK3_BRANCH: kona
   NOVA_SETUP: https://raw.githubusercontent.com/SukiSU-Nova/SukiSU-Nova/builtin/kernel/setup.sh
@@ -46,7 +66,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
-            bc bison build-essential ca-certificates ccache curl flex git \
+            bc bison build-essential ca-certificates curl flex git \
             libelf-dev libssl-dev python3 unzip wget zip zstd \
             gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi binutils-arm-linux-gnueabi \
             cpio device-tree-compiler
@@ -68,9 +88,31 @@ jobs:
 
       - name: Clone kernel + AnyKernel3
         run: |
-          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" k
+          # 不用 --depth=1：需要能 checkout 到 KERNEL_COMMIT。
+          # 分支仍在动（当前头 9edce051 是 2026-12-15 的提交），
+          # 浮动头 + 整文件覆盖 = 产物不可复现，今天绿的包明天可能就砖。
+          git clone -b "$KERNEL_BRANCH" "$KERNEL_REPO" k
+          cd k
+          git checkout --quiet "$KERNEL_COMMIT" || {
+            echo "FATAL: 无法 checkout $KERNEL_COMMIT"
+            echo "上游分支头可能已被改写（force-push）。请人工核对后更新 KERNEL_COMMIT。"
+            exit 1
+          }
+          echo "=== 钉死的 commit ==="
+          git log --oneline -1
+          git rev-parse HEAD
+          echo "--- 校验：HEAD 必须等于 KERNEL_COMMIT（防 checkout 静默落到别的 ref）---"
+          ACTUAL=$(git rev-parse HEAD)
+          case "$ACTUAL" in
+            "$KERNEL_COMMIT"*) echo "OK  已钉死到 $KERNEL_COMMIT" ;;
+            *) echo "FATAL: HEAD=$ACTUAL 与 KERNEL_COMMIT=$KERNEL_COMMIT 不符"; exit 1 ;;
+          esac
+          echo "--- 基线文件存在性 ---"
+          ls techpack/audio/config/konaauto.conf drivers/xiaomi/Kconfig
+          cd "$GITHUB_WORKSPACE"
+          # AnyKernel3 是搬运工，不参与内核语义，浮动头风险低；但仍记录 commit 便于复现
           git clone --depth=1 -b "$AK3_BRANCH" --single-branch "$AK3_REPO" ak3
-          cd k && git log --oneline -1 && echo "---" && ls techpack/audio/config/konaauto.conf drivers/xiaomi/Kconfig
+          echo "AK3 $(cd ak3 && git rev-parse --short HEAD)"
 
       - name: Integrate SukiSU Nova (builtin)
         run: |
@@ -121,6 +163,43 @@ jobs:
 
       - name: Align Nova <-> SUSFS v2.3.0 interfaces
         run: python3 scripts/align_nova_susfs.py "$PWD/k"
+
+      - name: SUSFS overlay 宏一致性校验
+        run: |
+          # susfs-v2.3.0/files/ 是**整文件覆盖**，其中 fs/namespace.c 等文件
+          # 来自另一棵 4.19 树（TxGoldenstar）。跨树搬运时最容易出的错是
+          # 「宏改了名，但漏改一处引用」—— 这种错不会让编译失败（旧名如果
+          # 恰好未定义，只在真正参与编译时才报错；而那一块又可能被别的
+          # #ifdef 挡掉），却会让代码行为与意图不符。
+          #
+          # 实修案例：v2.3.0 把 DEFAULT_SUS_MNT_ID 改名成 DEFAULT_KSU_MNT_ID，
+          # overlay 里 9 处用了新名，唯独 fs/namespace.c 的
+          # susfs_run_try_umount_for_current_mnt_ns() 漏改，仍是旧名。
+          # 该块在 CONFIG_KSU_SUSFS_TRY_UMOUNT 下，而 Nova 的 Kconfig 没有
+          # 这个选项，于是永远不参与编译 —— 编译器永远不会告诉你它错。
+          #
+          # 本步做全量扫描：overlay 里出现的每个 DEFAULT_*/SUSFS_*/TRY_UMOUNT_*
+          # 宏，必须在 overlay 自身里有 #define，否则判死。
+          echo "=== SUSFS overlay 宏定义完整性 ==="
+          python3 - <<'PY'
+          import re, os, sys
+          ovl = 'susfs-v2.3.0/files'
+          allt = ''
+          for root, _, fs in os.walk(ovl):
+              for f in fs:
+                  allt += open(os.path.join(root, f), encoding='utf-8', errors='ignore').read()
+          cands = set(re.findall(
+              r'\b(DEFAULT_[A-Z0-9_]+|SUSFS_[A-Z0-9_]+|TRY_UMOUNT_[A-Z0-9_]+)\b', allt))
+          missing = sorted(c for c in cands
+                           if not re.search(r'#\s*define\s+' + c + r'\b', allt))
+          print(f"  候选宏 {len(cands)} 个，未定义 {len(missing)} 个")
+          for c in missing:
+              print(f"  MISSING {c}")
+          if missing:
+              sys.exit(f"FATAL: overlay 内有 {len(missing)} 个宏未定义"
+                       f"（跨树搬运漏改引用，编译期可能查不出来）")
+          print("  OK  overlay 内所有 SUSFS 宏均有定义")
+          PY
 
       - name: Patch check_version() for vendor .ko CRC bypass
         run: |
@@ -432,11 +511,72 @@ jobs:
         if: ${{ inputs.enable_kpm }}
         run: |
           cd k/out/arch/arm64/boot
-          wget -q "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/${KPM_VERSION}/patch_linux"
-          chmod +x patch_linux && ./patch_linux
-          test -f oImage
+
+          # 旧版用 wget 且不检查退出码：wget 失败会留下 0 字节或 HTML 错误页，
+          # 后续 `./patch_linux` 报 shell 语法错误，CI 红在无关的地方。
+          # 这里显式 --retry + 大小下限 + ELF magic 三重校验。
+          curl -sSL --retry 3 --retry-delay 2 --max-time 180 \
+            -o patch_linux \
+            "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/${KPM_VERSION}/patch_linux"
+          test -s patch_linux || { echo "::error::patch_linux 下载为空"; exit 1; }
+          SZ=$(stat -c %s patch_linux)
+          [ "$SZ" -gt 500000 ] || { echo "::error::patch_linux 体积异常 ${SZ}B（疑似错误页）"; exit 1; }
+          # ELF magic: 7f 45 4c 46
+          MAGIC=$(od -A n -t x1 -N 4 patch_linux | tr -d ' ')
+          [ "$MAGIC" = "7f454c46" ] || { echo "::error::patch_linux 不是 ELF（magic=$MAGIC）"; exit 1; }
+          chmod +x patch_linux
+          echo "patch_linux: ${SZ} B, ELF OK"
+
+          BEFORE=$(stat -c %s Image)
+          echo "=== Image 注入前: ${BEFORE} B ==="
+
+          ./patch_linux || { echo "::error::patch_linux 执行失败 (rc=$?)"; exit 1; }
+          test -f oImage || { echo "::error::patch_linux 未产出 oImage"; exit 1; }
+
+          AFTER=$(stat -c %s oImage)
+          echo "=== Image 注入后: ${AFTER} B (差 $((AFTER-BEFORE))) ==="
+          # patch_linux 会追加 kpimg + extra 段，体积必须增长。
+          # 不增长说明注入静默失败 —— 旧版只查 strings，这种情况查不出来。
+          [ "$AFTER" -gt "$BEFORE" ] || { echo "::error::KPM 注入后体积未增长（注入未生效）"; exit 1; }
+
+          # -l 才是真正的补丁信息校验：解析 Image 里嵌入的 .kpm.info。
+          # 旧版只做 `strings | grep -i KernelPatch`，字符串存在 ≠ 注入有效。
+          echo "=== patch_linux -l（补丁信息）==="
+          ./patch_linux -l -i oImage 2>&1 | tee /tmp/kpm_info.txt || true
+          grep -qiE "kpimg|patch|version" /tmp/kpm_info.txt \
+            || { echo "::error::patch_linux -l 未返回有效补丁信息"; exit 1; }
+
+          # arm64 Image 头自洽：patch_linux 是编译后二进制注入，且不回写头字段。
+          # run #88 实测：文件 49,594,064 B，header.image_size = 62,836,736 B
+          # （大 13.2MB）。任何信任 image_size 的使用方都会读到文件尾之外。
+          echo "=== arm64 Image 头自洽校验 ==="
+          python3 - <<'PY'
+          import struct, sys
+          b = open('oImage','rb').read()
+          magic = b[0x38:0x3c]
+          if magic != b'ARMd':
+              sys.exit(f"FATAL: 不是 arm64 Image（magic={magic!r}，期望 b'ARMd'）")
+          text_offset, image_size, flags = struct.unpack_from('<QQQ', b, 8)
+          print(f"  text_offset = 0x{text_offset:x}")
+          print(f"  image_size  = {image_size} (0x{image_size:x})")
+          print(f"  file size   = {len(b)} (0x{len(b):x})")
+          print(f"  flags       = 0x{flags:x}  (bit2=0x4 -> 4K pages, bit3=0x8 -> relocatable)")
+          if not (flags & 0x4):
+              sys.exit("FATAL: flags 未声明 4K pages")
+          if image_size > len(b):
+              # 这是已知缺陷：patch_linux 注入后不同步头字段。
+              # 不判死（AK3/magiskboot 走 mkbootimg 路径不读 image_size），
+              # 但必须显式记录，否则下次排查会被这个数字误导。
+              print(f"  WARN header.image_size 比文件大 {image_size-len(b)} B —— "
+                    f"patch_linux 注入后未回写头字段（已记录，非致命）")
+          else:
+              print("  OK   header.image_size <= file size")
+          PY
+
           rm -f Image patch_linux && mv oImage Image
           ls -lh Image
+          echo "=== 最终 Image SHA256 ==="
+          sha256sum Image | tee image.sha256
 
       - name: Static verification
         run: |
@@ -610,7 +750,14 @@ jobs:
               awk '$3 ~ /^__ksymtab_/ && $3 !~ /^__ksymtab_(strings|gpl|gpl_future)$/ {sub(/^__ksymtab_/,"",$3); print $3}' "$SM" \
                 | sort -u > /tmp/ksymtab_exports.txt
               echo "  由 System.map 提取导出符号: $(wc -l < /tmp/ksymtab_exports.txt)"
-              python3 scripts/verify_vendor_ko.py /tmp/ksymtab_exports.txt configs/vendor_ko_undef.txt || fail=1
+              # 第三参数必须传 configs/vendor_ko_perko.json。
+              # 不传的话脚本退化为「内置导出者表」，result.txt 会打出
+              #   [内置导出者表（未提供 perko.json）]
+              # 此时「模块间自解析」的判定是猜的 —— 实测 run #88 报 23 个。
+              # perko.json 就在仓库里（按 .ko 记录各自 undef），传进去才能精确区分
+              # 「内核该导出却没有」与「由另一个厂商 .ko 导出」。
+              python3 scripts/verify_vendor_ko.py /tmp/ksymtab_exports.txt \
+                configs/vendor_ko_undef.txt configs/vendor_ko_perko.json || fail=1
             else
               echo "  SKIP 未找到 configs/vendor_ko_undef.txt"
             fi
@@ -670,9 +817,16 @@ jobs:
           chk KPROBES n
           # KPROBE_EVENTS depends on KPROBES；KPROBES=n 时 Kconfig 不会输出该行，
           # 故只断言 KPROBES 本身，派生物不单独校验
-          # MODULE_SIG=y 本身不拦未签名模块；key/module.c:2881
-          # 只有 MODULE_SIG_FORCE=y 才会拒载。原厂 pipa_defconfig 就是
-          # MODULE_SIG=y + MODULE_SIG_SHA512=y + FORCE 关闭。
+          # MODULE_SIG=y 本身不拦未签名模块；kernel/module.c 里只有
+          # MODULE_SIG_FORCE=y 才会拒载。
+          #
+          # 更正一处旧注释的事实错误：原文写「原厂 pipa_defconfig 就是
+          # MODULE_SIG=y + MODULE_SIG_SHA512=y + FORCE 关闭」，这是错的。
+          # 实测 configs/pipa_stock_defconfig.txt（= 真机 /proc/config.gz）：
+          #     # CONFIG_MODULE_SIG is not set
+          # 即原厂根本没开 MODULE_SIG。产物 result.txt 第 6 段也显示
+          #     MODULE_SIG   # CONFIG_MODULE_SIG is not set
+          # 这个仓库的核心价值是「原厂 config 权威」，注释写错会带偏下次判断。
           if grep -qE '^CONFIG_MODULE_SIG_FORCE=y' "$CFG" 2>/dev/null || false; then
             echo "MISMATCH MODULE_SIG_FORCE=y：原厂 .ko 将被拒载"
             fail=1
@@ -704,6 +858,35 @@ jobs:
           fi
           echo "=== 静态验证全部通过 ==="
           cp verify.txt result.txt 2>/dev/null || true
+
+      - name: Image 结构自洽校验（arm64 头 + 功能符号）
+        run: |
+          # 为什么不用 QEMU：见 verify/image_sanity.py 文件头。简述：
+          # 本树的 console 是高通专有的 SERIAL_MSM_GENI_CONSOLE=y，
+          # 而 QEMU virt 的串口是 PL011，CONFIG_SERIAL_AMBA_PL011 / SERIAL_8250
+          # 都没配置 —— 内核在 QEMU 上即便正常启动也是一个字都打不出来，
+          # earlycon 同理。实测 run #88 产物跑原 qemu_boot_check.sh：
+          #   版本串命中（镜像已加载），但 printk 标志串全 MISS，
+          #   QMP 采样 PC 三次恒定 = 极早期挂死，判定表 1/10。
+          # 那个 1/10 既可能是「内核真的坏了」，也可能是「没有 console 所以静默」，
+          # 两者无法区分 —— 因此它不能当启动门禁。
+          # 真正的启动验证只能在真机上用 fastboot boot 做（见 README-FLASH.md）。
+          #
+          # 这里做 QEMU 覆盖不到、但静态可判的：Image 头合法性与功能符号存在性。
+          python3 verify/image_sanity.py k/out/arch/arm64/boot/Image | tee image_sanity.txt
+          # 传 exit code：符号缺失必须判死
+          python3 verify/image_sanity.py k/out/arch/arm64/boot/Image > /dev/null
+
+      - name: Config 漂移审计（最终 .config 必须只偏离原厂白名单）
+        run: |
+          # 旧版只有「15 项 MIUI 特性存活断言」，是白名单式检查：
+          # 只验证指定符号还在，查不出「多塞了别的东西」。
+          # 实测原厂 =y 1820 / =m 6，最终 .config =y 1824 / =m 8 ——
+          # 多出的 6 项白名单断言一个都看不见。
+          # 本步反过来做：除显式允许项外，一项都不许变。
+          python3 verify/config_drift.py \
+            configs/pipa_stock_defconfig.txt \
+            k/out/.config --explain | tee config_drift.txt
 
       - name: Package AnyKernel3
         run: |

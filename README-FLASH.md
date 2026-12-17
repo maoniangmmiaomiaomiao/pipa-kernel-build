@@ -52,14 +52,69 @@ fastboot flash boot boot_a_backup.img
    若某个厂商 .ko 因结构体布局差异真的崩了，表现为对应功能失效
    （无声 / 无 WiFi / 触摸异常），此时刷回备份。
 
-2. **B 槽是死的。** pipa 虽然报告 `ro.boot.slot_suffix=_a`，但 `super` 里 B 槽的
-   extents 全为空，刷到 `_b` 必卡第一屏。`anykernel.sh` 里显式钉了
-   `slot_select=active`，并在解析出 `*_b` 时 `abort`。
+2. **B 槽是死的 —— 而且没有任何办法「刷活」。**
+
+   pipa 报告 `ro.boot.slot_suffix=_a`，分区表里 `boot_b` / `vbmeta_b` /
+   `dtbo_b` / `vendor_boot_b` 这些**物理**分区也都在（各 192MB，物理上完好），
+   所以看起来像正常的 A/B 设备。但 `super`（/dev/block/sda29）里的
+   **逻辑分区只有 A 槽有数据**。
+
+   2026-12-17 从真机读取 super 的 LP metadata 实测：
+
+   ```
+   odm_a    num_extents=1        odm_b    num_extents=0
+   system_a num_extents=1        system_b num_extents=0
+   vendor_a num_extents=1        vendor_b num_extents=0
+   product_a num_extents=1       product_b num_extents=0
+   system_ext_a num_extents=1    system_ext_b num_extents=0
+   mi_ext_a num_extents=1        mi_ext_b num_extents=0
+   ```
+
+   **所以「刷到 B 槽当试验田、出问题切回 A」这个思路在本机不成立**：
+   切到 B 后 bootloader 会加载 `boot_b` 里的内核，内核去找 `system_b`
+   挂载，而 `system_b` 是空的 → 挂载失败 → 起不来。这与内核本身好坏无关。
+
+   现场表现：第一屏停留 1-2 秒 → 直接被踢进 fastboot → **连解锁警告都没有**
+   → recovery 也进不去。因为失败发生在 ABL 判断「这个槽能不能引导」的阶段，
+   还没轮到内核渲染 `verifiedbootstate`。此时 `fastboot flash boot` 修不回来，
+   只能 9008 EDL 全刷（会丢数据）。
+
+   `anykernel.sh` 里因此在两处设了防护：`slot_select=active` 钉死当前槽，
+   并对解析出的 `*_b` 直接 `abort`。
+
+   **想要「刷坏了能回滚 + 有日志」的正确做法是 `fastboot boot`：**
+
+   ```sh
+   fastboot boot pipa-Nova-KPM-xxx.img   # 临时加载进内存，不写任何分区
+   ```
+
+   成功就进系统确认功能；失败断电重进 fastboot，一个字节都没落盘。
+   这是不可逆操作之前唯一该做的验证方式。
 
 3. **静态验证通过 ≠ 一定能开机。** 已验证的是：Image 格式、vermagic、
    KSU/SUSFS/KPM 符号存在、15 项开机关键 config 与原厂一致、
-   43 个厂商 .ko 的 1513 个 undef 符号全部有导出、触摸/音频驱动已内建。
-   未验证的是真机启动行为本身。
+   43 个厂商 .ko 的 1513 个 undef 符号全部有导出、触摸/音频驱动已内建、
+   Image 头自洽、config 无白名单外漂移。
+   **未验证的是真机启动行为本身。**
+
+   > **CI 不会替你验证能不能开机。** 这一点值得写清楚，因为很容易误会。
+   >
+   > 仓库里原本有个 `verify/qemu_boot_check.sh`，思路是 QEMU virt + pmemsave
+   > 抓 printk，用启动进度字符串判定成败。**这个方案对本树结构性无效**：
+   > 原厂 `.config` 的 console 是高通专有的 `CONFIG_SERIAL_MSM_GENI_CONSOLE=y`，
+   > 而 QEMU virt 的串口是 PL011，`SERIAL_AMBA_PL011` 和 `SERIAL_8250`
+   > **都没配置** —— 内核在 QEMU 上即便正常启动，也是一个字都打不出来。
+   >
+   > 2026-12-17 用 run #88 的真实产物实测：镜像被正确加载（版本串命中），
+   > 但所有 printk 标志串全 MISS，QMP 采样 PC 三次恒定在同一地址，
+   > 判定表 **1/10**。这个结果既可能是「内核真的坏了」，也可能是
+   > 「没有 console 所以静默」，两者无法区分 —— 所以它**不能当启动门禁**。
+   > QEMU 脚本保留在 `verify/` 里仅作参考，CI 不再依赖它。
+   >
+   > CI 实际做的是 `verify/image_sanity.py`（Image 头 + 功能符号
+   > 的静态自洽）和 `verify/config_drift.py`（config 白名单外零漂移）。
+   > 这两项能挡住「符号没编进去」「config 被 olddefconfig 静默改写」这类
+   > 问题，但**挡不住启动失败**。启动验证只能上真机，用下面的 `fastboot boot`。
 
 ## 刷入后怎么确认成功
 
