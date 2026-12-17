@@ -76,9 +76,6 @@ REQUIRED_MARKERS = {
     # 会话/hook 核心
     b"ksu_handle_umount": "KSU umount 钩子",
     b"ksu_install_fd": "KSU fd 安装",
-    # SUSFS
-    b"susfs_init": "SUSFS 初始化",
-    b"susfs_add_sus_path": "SUSFS sus_path",
     # 触摸（缺失 = 触摸失灵）
     b"nt36532": "Novatek NT36532 触摸",
     # 音频（缺失 = 无声）
@@ -86,6 +83,13 @@ REQUIRED_MARKERS = {
     b"bolero": "Bolero 音频",
     # miev（缺失 = 3 个厂商音频 .ko 加载失败 = 无声）
     b"cdev_tevent_alloc": "miev 事件",
+}
+
+# SUSFS 相关符号。只在 enable_susfs=true 时要求存在 ——
+# 关掉 SUSFS 的基线包（用于对照排查早期启动失败）本来就没有这些符号。
+OPTIONAL_SUSFS_MARKERS = {
+    b"susfs_init": "SUSFS 初始化",
+    b"susfs_add_sus_path": "SUSFS sus_path",
 }
 
 # 必须**不**内建的驱动：真机 /vendor/lib/modules 已提供同名 .ko，
@@ -120,7 +124,8 @@ def parse_header(data: bytes) -> dict:
 
 def main() -> None:
     if len(sys.argv) < 2:
-        print("usage: image_sanity.py <Image> [--strict-size]")
+        print("usage: image_sanity.py <Image> [--strict-size] [--no-susfs]")
+        print("  --no-susfs  基线包模式：不要求 SUSFS 符号存在")
         sys.exit(2)
 
     path = Path(sys.argv[1])
@@ -173,9 +178,14 @@ def main() -> None:
             fail("--strict-size 下不允许 header.image_size 超出文件（KPM 注入未回写头）")
 
     # ---- 符号检查 ----
+    require_susfs = "--no-susfs" not in sys.argv[2:]
+
     print("\n=== 功能符号（缺失 = 对应功能必然失效）===")
     missing = []
-    for marker, desc in REQUIRED_MARKERS.items():
+    req = dict(REQUIRED_MARKERS)
+    if require_susfs:
+        req.update(OPTIONAL_SUSFS_MARKERS)
+    for marker, desc in req.items():
         n = data.count(marker)
         status = "OK  " if n else "MISS"
         print(f"  {status} {marker.decode():26s} ×{n:<5d} ({desc})")

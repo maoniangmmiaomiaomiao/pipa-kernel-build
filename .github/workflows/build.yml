@@ -648,12 +648,17 @@ jobs:
                   hook_fail=1
                 fi
               done
-              # 共享实现必须存在（说明走了用户串 nofault 语义）
-              if "$NMOBJ" "$KOBJ" 2>/dev/null | grep -q "ksu_sucompat_user_common_susfs"; then
-                echo "  OK    ksu_sucompat_user_common_susfs 存在"
+              # 共享实现（用户串 nofault 语义）只在 SUSFS 分支存在。
+              # enable_susfs=false 时它本来就没有，不能判死，否则基线包必红。
+              if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+                if "$NMOBJ" "$KOBJ" 2>/dev/null | grep -q "ksu_sucompat_user_common_susfs"; then
+                  echo "  OK    ksu_sucompat_user_common_susfs 存在"
+                else
+                  echo "  FAIL  ksu_sucompat_user_common_susfs 缺失"
+                  hook_fail=1
+                fi
               else
-                echo "  FAIL  ksu_sucompat_user_common_susfs 缺失"
-                hook_fail=1
+                echo "  SKIP  ksu_sucompat_user_common_susfs（enable_susfs=false，该符号本就不存在）"
               fi
               if [ "$hook_fail" != "0" ]; then
                 echo "::error::su 钩子 ABI 回归门未通过（详见上方 FAIL 行）"
@@ -842,7 +847,8 @@ jobs:
           # 注：Image 内嵌的 IKCONFIG 段在小米 MIUI 分支（kernel/Makefile:157）
           # 固定 gzip arch/arm64/configs/pipa_stock-defconfig 原文，与 .config 无关，
           # 这是原厂设计要求，故不用内嵌 config 校验 KSU/KPM/SUSFS。
-          for kv in KSU=y KPM=y KSU_SUSFS=y KSU_SUSFS_SUS_PATH=y KSU_SUSFS_SUS_MOUNT=y; do
+          # KSU / KPM 是必开项，与 SUSFS 无关。
+          for kv in KSU=y KPM=y; do
             k=${kv%%=*}; v=${kv##*=}
             got=$(grep -E "^CONFIG_$k=" "$CFG" 2>/dev/null | head -1 | cut -d= -f2 || true)
             if [ "$got" = "$v" ]; then
@@ -852,6 +858,36 @@ jobs:
               fail=1
             fi
           done
+
+          # SUSFS 相关项按 enable_susfs 分支断言。
+          #
+          # 旧版把 KSU_SUSFS=y / SUS_PATH=y / SUS_MOUNT=y 写死在必过项里，
+          # 于是 enable_susfs=false 的构建无论如何都会红 —— 基线包跑不出来。
+          # 而「关掉 SUSFS 的基线包」正是排查真机早期启动失败最需要的对照样本：
+          # susfs-v2.3.0/ overlay 覆盖了 fs/namei.c、fs/dcache.c 等
+          # start_kernel 早期必经路径，比上游少 6,152 字节（见 docs/archive/README.md）。
+          if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+            for kv in KSU_SUSFS=y KSU_SUSFS_SUS_PATH=y KSU_SUSFS_SUS_MOUNT=y; do
+              k=${kv%%=*}; v=${kv##*=}
+              got=$(grep -E "^CONFIG_$k=" "$CFG" 2>/dev/null | head -1 | cut -d= -f2 || true)
+              if [ "$got" = "$v" ]; then
+                echo "  OK   .config CONFIG_$k=$got"
+              else
+                echo "MISMATCH .config CONFIG_$k: 期望=$v 实际=${got:-<未设置>}"
+                fail=1
+              fi
+            done
+          else
+            # 反向断言：基线包必须确实没开 SUSFS，否则对照实验就失去意义
+            for k in KSU_SUSFS; do
+              if grep -qx "CONFIG_${k}=y" "$CFG"; then
+                echo "MISMATCH enable_susfs=false 但 CONFIG_${k}=y —— 基线包被污染"
+                fail=1
+              else
+                echo "  OK   .config CONFIG_${k} 未开启（基线包，符合预期）"
+              fi
+            done
+          fi
           if [ "$fail" = "1" ]; then
             echo "FATAL: 静态验证失败"
             exit 1
@@ -873,9 +909,17 @@ jobs:
           # 真正的启动验证只能在真机上用 fastboot boot 做（见 README-FLASH.md）。
           #
           # 这里做 QEMU 覆盖不到、但静态可判的：Image 头合法性与功能符号存在性。
-          python3 verify/image_sanity.py k/out/arch/arm64/boot/Image | tee image_sanity.txt
+          # enable_susfs=false 的基线包不含 SUSFS 符号，加 --no-susfs 跳过对应要求。
+          # 基线包的用途见 docs/archive/README.md：SUSFS overlay 覆盖了
+          # fs/namei.c / fs/dcache.c 等 start_kernel 早期必经路径，
+          # 用「有/无 SUSFS」两个包对照，是定位真机早期启动失败最直接的方法。
+          SANITY_ARGS=""
+          if [ "${{ inputs.enable_susfs }}" != "true" ]; then
+            SANITY_ARGS="--no-susfs"
+          fi
+          python3 verify/image_sanity.py k/out/arch/arm64/boot/Image $SANITY_ARGS | tee image_sanity.txt
           # 传 exit code：符号缺失必须判死
-          python3 verify/image_sanity.py k/out/arch/arm64/boot/Image > /dev/null
+          python3 verify/image_sanity.py k/out/arch/arm64/boot/Image $SANITY_ARGS > /dev/null
 
       - name: Config 漂移审计（最终 .config 必须只偏离原厂白名单）
         run: |
@@ -908,7 +952,21 @@ jobs:
           ls -l ak3/Image
           if [ -e ak3/dtb ]; then echo "FATAL: dtb 残留会触发 vendor_boot 误刷"; exit 1; fi
           echo "OK: 无 dtb，不会触碰 vendor_boot"
-          ZIP="pipa-Nova-KPM-$(date +%Y%m%d)-${GIT_COMMIT_ID}-ak3.zip"
+          # 包名必须把「有/无 SUSFS」写清楚。
+          # 两个包功能不同、用途不同（一个是交付版，一个是排查用的对照基线），
+          # 名字一样的话极容易刷错 —— 而刷错内核的代价是会变砖。
+          if [ "${{ inputs.enable_susfs }}" = "true" ]; then
+            VARIANT="susfs"
+          else
+            VARIANT="nosusfs-BASELINE"
+          fi
+          ZIP="pipa-Nova-KPM-${VARIANT}-$(date +%Y%m%d)-${GIT_COMMIT_ID}-ak3.zip"
+          echo "[+] 包名变体: ${VARIANT}"
+          if [ "$VARIANT" = "susfs" ]; then
+            echo "ARTIFACT_NAME=pipa-nova-kpm-susfs" >> "$GITHUB_ENV"
+          else
+            echo "ARTIFACT_NAME=pipa-nova-kpm-nosusfs-baseline" >> "$GITHUB_ENV"
+          fi
           echo "ZIP=$ZIP" >> "$GITHUB_ENV"
           (cd ak3 && zip -r9 "../$ZIP" . -x '.git/*' '.github/*' '*.zip' > /dev/null)
           ls -lh "$ZIP"
@@ -926,7 +984,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: pipa-nova-kpm-ak3
+          name: ${{ env.ARTIFACT_NAME }}
           path: |
             ${{ env.ZIP }}
             verify.txt
