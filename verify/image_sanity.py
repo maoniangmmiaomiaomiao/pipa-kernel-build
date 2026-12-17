@@ -20,9 +20,17 @@ verify/qemu_boot_check.sh 在 QEMU virt 上跑 Image，靠 printk 字符串判�
     PC 恒定本身也不能证明是内核的缺陷 —— 没有 console 就无法区分
     「正常跑到 init 但静默」与「早期挂死」。
 
+补充（2026-12-17 真机实测，进一步确认 QEMU 不可用）：
+原厂内核在真机上同样**没有**串口 console —— /proc/consoles 只有 "pstore-1"，
+没有 ttyMSM0（cmdline 虽然传了 console=ttyMSM0，但驱动没注册上）。
+原厂唯一的诊断通道是 pstore/ramoops（4MB @ 0xb0000000），
+QEMU virt 里不存在这个保留区，因此 QEMU 也拿不到任何内核日志。
+
 结论：QEMU virt 只能验证「arm64 Image 格式合法、能被加载」，
 不能验证启动。把它当启动门禁会给出恒假的红色（或靠放宽判据给出假绿）。
-真正需要的启动验证只能在真机上做，见 README-FLASH.md 的 fastboot boot 流程。
+真正的启动验证只能上真机：用 `fastboot boot` 临时加载（不写分区），
+起不来时从 /sys/fs/pstore/console-ramoops-0 读内核日志。
+详见 README-FLASH.md。
 
 本脚本负责 QEMU **不能**覆盖、但静态可判的那部分：镜像结构与关键符号。
 """

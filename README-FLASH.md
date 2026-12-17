@@ -138,11 +138,66 @@ SukiSU 管理器应显示「内置」而非「LKM」。
 - [ ] 充电（插上能识别快充）
 - [ ] 睡眠唤醒
 
+## 起不来时怎么拿到日志（重要）
+
+这台设备**没有可用的串口 console**。2026-12-17 实测原厂内核：
+
+```
+/proc/consoles  ->  pstore-1             <- 只有 pstore，没有 ttyMSM0
+cmdline         ->  console=ttyMSM0,115200n8   <- 虽然传了，但驱动没注册上
+```
+
+原因：`CONFIG_SERIAL_MSM_GENI_CONSOLE` 依赖 `CONFIG_SERIAL_MSM_GENI=y`，
+而原厂这一项就是 `is not set`。所以原厂内核本身也没有串口输出 ——
+**不是我们的包弄坏的，也不要去修它**（改了反而偏离原厂）。
+
+**唯一的诊断通道是 pstore/ramoops**（4MB @ `0xb0000000`，由
+`CONFIG_PSTORE_RAM=y` + cmdline 的 `ramoops_memreserve=4M` 提供）。
+
+只要内核能跑到 `ramoops` 初始化（实测原厂是 `[0.462s]`），
+即使随后挂死，下次开机也能从这两个文件读到完整日志：
+
+```sh
+adb shell su -c 'cat /sys/fs/pstore/console-ramoops-0'   # 内核 printk 全文
+adb shell su -c 'cat /sys/fs/pstore/pmsg-ramoops-0'       # userspace pmsg
+```
+
+实测这两个文件在原厂状态下就有 **458 KB / 2 MB**，共 3483 行，
+包含从 `Booting Linux on physical CPU` 到 `Freeing unused kernel memory`
+的全部启动过程。
+
+**排查早期启动失败的标准动作：**
+
+```sh
+# 1. 刷入并重启（如果起不来，等它自己踢进 fastboot）
+# 2. 再进一次系统（fastboot 回刷原厂 boot 后），立刻取日志
+adb shell su -c 'cat /sys/fs/pstore/console-ramoops-0' > crash.log
+adb shell su -c 'rm /sys/fs/pstore/*'      # 取完清掉，避免和下次混淆
+
+# 3. 看日志断在哪里
+grep -nE "Freeing unused kernel memory|Kernel panic|Unable to mount|Call trace" crash.log
+```
+
+判读要点：
+
+| 日志停在哪 | 说明 |
+|---|---|
+| 完全没有 `ramoops` 初始化的行 | 内核在 `[0.46s]` 之前就挂了，`start_kernel` 极早期 —— 最可能是 **VFS/内存管理被改坏**（见 `docs/archive/README.md` 里 SUSFS overlay 的分析） |
+| 有 `ramoops` 但停在建 mount 前后 | 根文件系统挂载问题 |
+| 进到了 `Freeing unused kernel memory` 之后 | 内核已交棒给用户空间，问题在 ramdisk/init，不是内核本体 |
+
+> 注意：ramoops 是**循环缓冲**，每次开机都会覆盖。上次变砖的日志已经
+> 找不回来了（2026-12-17 验证时里面是原厂内核的记录）。下次出问题要在
+> 下一次正常启动后**第一时间**取。
+
 ## 回滚
 
 ```sh
 fastboot flash boot boot_a_backup.img
 ```
+
+如果 `fastboot flash boot` 也救不回来（例如 ABL 验证链被破坏），
+只能 9008 EDL 全刷，会丢数据。所以**刷之前务必先试 `fastboot boot`**。
 
 ---
 
