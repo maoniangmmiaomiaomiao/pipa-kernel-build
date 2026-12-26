@@ -1,20 +1,20 @@
-=== build Thu Dec 17 16:36:58 UTC 2026 ===
+=== build Sat Dec 26 12:25:14 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 49594064 Dec 17 16:36 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 49589968 Dec 26 12:25 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervmqxpcs) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Thu Dec 17 16:15:40 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervmqxpcs) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 26 12:05:36 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
-System.map 符号总数: 154655
-  OK    ksu_handle_umount @ ffffff8010eca5c4
-  OK    ksu_supercall_handle_ioctl @ ffffff8010ec9284
-  OK    ksu_install_fd @ ffffff8010ec93b0
-  OK    susfs_init @ ffffff80102fcafc
-  OK    susfs_add_sus_path @ ffffff80102f864c
+System.map 符号总数: 154552
+  OK    ksu_handle_umount @ ffffff8010ec2f6c
+  OK    ksu_supercall_handle_ioctl @ ffffff8010ec1c98
+  OK    ksu_install_fd @ ffffff8010ec1dc4
+  MISS  susfs_init
+  MISS  susfs_add_sus_path
 
 ##### 3a. su 钩子唯一性（4.19 ABI 回归门） #####
   OK    ksu_handle_stat                      1
@@ -24,7 +24,16 @@ System.map 符号总数: 154655
   OK    ksu_handle_sys_read                  1
   OK    ksu_handle_input_handle_event        1
   OK    ksu_handle_execveat                  1
-  OK    ksu_sucompat_user_common_susfs 存在
+  SKIP  ksu_sucompat_user_common_susfs（enable_susfs=false，该符号本就不存在）
+
+##### 3a2. sucompat argv 非空回归门（NULL argv panic） #####
+  OK    fs/exec.c 无 NULL argv 调用残留
+  OK    fs/exec.c sucompat 调用传 &argv/&envp（2 处）
+  OK    sucompat.c 含防御: argv_user ? get_user_arg_ptr
+  OK    sucompat.c 含防御: struct user_arg_ptr safe_argv = { 0 };
+  OK    sucompat.c 含防御: if (envp_user) {
+OK: do_execve / compat_do_execve 的 sucompat 调用未传 NULL argv
+  OK    fs/exec.o 中 sucompat 调用前未把 argv(x2) 置零
 
 ##### 3b. KPM 注入校验（查 Image 而非 System.map） #####
   KernelPatch      7
@@ -37,7 +46,7 @@ System.map 符号总数: 154655
 (无独立 dtb，正常)
 
 ##### 5. built-in / module 统计 #####
-built-in(=y): 1824
+built-in(=y): 1814
 module(=m)  : 8
 
 ##### 6. 开机关键 config #####
