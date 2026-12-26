@@ -104,7 +104,8 @@ fastboot flash boot boot_a_backup.img
 
 3. **静态验证通过 ≠ 一定能开机。** 已验证的是：Image 格式、vermagic、
    KSU/SUSFS/KPM 符号存在、15 项开机关键 config 与原厂一致、
-   43 个厂商 .ko 的 1513 个 undef 符号全部有导出、触摸/音频驱动已内建、
+   43 个厂商 .ko 的 1513 个 undef 符号全部有导出、触摸驱动已内建、
+   音频 techpack 已确认**未**内建（由 /vendor 的 47 个 audio_*.ko 提供）、
    Image 头自洽、config 无白名单外漂移。
    **未验证的是真机启动行为本身。**
 

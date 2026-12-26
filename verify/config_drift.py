@@ -45,6 +45,15 @@ ALLOW_EXACT = {
     # ---- 内核版本串伪装（匹配原厂 uname -r，厂商 .ko 的 vermagic 依赖）----
     "CONFIG_LOCALVERSION",
     "CONFIG_LOCALVERSION_AUTO",
+    # ---- pipa 板级选项（树内 pipa.config，原厂 pipa_stock-defconfig 没带）----
+    # 不开的后果见 build.yml 配置段注释：
+    #   MACH_XIAOMI_PIPA 缺失 → maxim_pipa/ 不编 → ds28e16 电池认证缺失 →
+    #     真机 1599 次 "max_verify_slave_psy is NULL" + "Could not find batt_verify_psy"
+    #   TECHPACK_CAMERA_XIAOMI_TABLET 缺失 → 相机回退通用 techpack/camera
+    #   AIROHA_GPS 缺失 → Airoha GPS 驱动不编（原厂含 airoha_gps 27 处）
+    "CONFIG_MACH_XIAOMI_PIPA",
+    "CONFIG_TECHPACK_CAMERA_XIAOMI_TABLET",
+    "CONFIG_AIROHA_GPS",
 }
 
 # 允许前缀：SUSFS 全家桶都是新增功能，原厂没有对应项。

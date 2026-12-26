@@ -78,11 +78,12 @@ REQUIRED_MARKERS = {
     b"ksu_install_fd": "KSU fd 安装",
     # 触摸（缺失 = 触摸失灵）
     b"nt36532": "Novatek NT36532 触摸",
-    # 音频（缺失 = 无声）
-    b"wcd938x": "WCD938x 音频编解码",
-    b"bolero": "Bolero 音频",
     # miev（缺失 = 3 个厂商音频 .ko 加载失败 = 无声）
     b"cdev_tevent_alloc": "miev 事件",
+    # 注意：wcd938x / bolero 等音频 codec **不在**必需内建清单里 ——
+    # 它们由 /vendor/lib/modules/audio_*.ko 提供，内建反而会导出重复符号
+    # 让模块被拒载（真机实证 565 次 "ASoC: no backend DAIs" → 无声）。
+    # 见 MUST_NOT_BUILD_IN 与 scripts/exclude_techpack_audio.py。
 }
 
 # SUSFS 相关符号。只在 enable_susfs=true 时要求存在 ——
@@ -97,6 +98,13 @@ OPTIONAL_SUSFS_MARKERS = {
 MUST_NOT_BUILD_IN = {
     b"qca_cld": "QCA CLD WLAN（应由 qca_cld3_*.ko 提供）",
     b"exfat": "exFAT（应由 exfat.ko 提供）",
+    # techpack/audio 整树必须不内建：真机 audio_*.ko 导出同名符号，
+    # 内建会导致 verify_export_symbols 判重 → .ko 被 -ENOEXEC 拒载 → 无声。
+    # 注意不能用 wcd938x / bolero 这类字符串判 —— DTS 里的
+    # "qcom,wcd938x-codec" 也会被编进 Image（实测 175 处），会假阳性。
+    # 只用作函数导出符号，DTS 里不会出现。
+    b"snd_event_client_deregister": "audio_snd_event.ko 导出（内建会重复符号）",
+    b"audio_pdr_deregister": "audio_q6_pdr.ko 导出（内建会重复符号）",
 }
 
 

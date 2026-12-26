@@ -228,6 +228,22 @@ jobs:
           echo "=== 复核 bad_version 分支 ==="
           sed -n '/^bad_version:/,/^}/p' k/kernel/module.c
 
+      - name: Exclude techpack/audio from vmlinux (avoid duplicate symbols with vendor audio .ko)
+        run: |
+          # techpack/Kbuild 的 find 会把 techpack/audio 也收进 obj-y，而
+          # techpack/audio/Makefile 用自带的 config/konaauto.conf（全 =y）把
+          # soc/dsp/ipc/asoc 整树编进 vmlinux；但真机 /vendor/lib/modules 下有
+          # 47 个音频 .ko 提供同名导出符号 → module.c verify_export_symbols()
+          # 判「exports duplicate symbol」→ 这些 .ko 被 -ENOEXEC 拒载 → 无声。
+          # 真机 pstore 实证：snd_event_dlkm 15 次 / q6_pdr_dlkm 2 次 /
+          # swr_dlkm 2 次 / wcd_core_dlkm 2 次 / cs35l41_dlkm 1 次重复符号，
+          # 外加 565 次 "ASoC: no backend DAIs enabled for KONA LowLatency"。
+          # 原厂 Image 不含 techpack/audio 内建符号（audio_pdr_register=0 等），
+          # 证实原厂就是模块化。修法见 scripts/exclude_techpack_audio.py。
+          python3 scripts/exclude_techpack_audio.py "$PWD/k"
+          python3 scripts/exclude_techpack_audio.py "$PWD/k" --check
+          grep -n "techpack-dirs :=" k/techpack/Kbuild
+
       - name: Fix techpack/audio unused-function (-Werror)
         run: |
           # 用原厂 pipa_stock_defconfig 做基底后暴露：kona.c 的 cs35l41_init()
@@ -363,7 +379,22 @@ jobs:
             -d KSU_SUSFS_PRIORITY_UID_FILTER \
             -d LTO_CLANG \
             -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH \
-            -e MODULE_FORCE_LOAD
+            -e MODULE_FORCE_LOAD \
+            -e MACH_XIAOMI_PIPA -e TECHPACK_CAMERA_XIAOMI_TABLET -e AIROHA_GPS
+          # MACH_XIAOMI_PIPA=y（pipa.config 里的板级选项，原厂 defconfig 没带）：
+          #   · drivers/power/supply/Makefile: obj-$(CONFIG_MACH_XIAOMI_PIPA) += maxim_pipa/
+          #     → 编入 ds28e16 电池认证（ds28e16_slave.c 注册 batt_verify_slave power_supply）。
+          #     不开的后果（baseline 真机 pstore 实证）：1599 次
+          #     `FG: fg_psy_get_property: max_verify_slave_psy is NULL` +
+          #     `FG: sync_cycle_count: Could not find batt_verify_psy`。
+          #     原厂内核含 ds28e16 字符串 175 处，我们 0 处 → 电池认证失效。
+          #   · techpack/Kbuild 的 camera 选择器 + techpack/audio 的 asoc/dsp/ipc Kbuild
+          #     里也有 `ifdef CONFIG_MACH_XIAOMI_PIPA` 分支，pipa 专用代码路径需要它。
+          # TECHPACK_CAMERA_XIAOMI_TABLET=y：原厂 pipa.config 的相机方案（camera-xiaomi-tablet），
+          #   不开会回退到通用 techpack/camera。
+          # AIROHA_GPS=y：pipa 的 Airoha GPS（原厂 pipa.config），原厂内核含 airoha_gps 27 处。
+          # 注意：CONFIG_BATT_VERIFY / CONFIG_FINGERPRINT_FPC_TEE 在树里没有 Kconfig 定义，
+          # scripts/config 写了也会被 olddefconfig 丢掉，不写。
           # 注意 MODULE_FORCE_LOAD：原厂是 "# CONFIG_MODULE_FORCE_LOAD is not set"，这是故意偏离。
           # 它配合 kernel/module.c 的 bad_version patch，让 CRC 不符的厂商 .ko 走
           # try_to_force_load() 放行，而不是 -EINVAL。没有这个 patch，FORCE_LOAD 对
@@ -761,20 +792,26 @@ jobs:
             done
             echo
             echo "##### 7. 驱动内建（按 Image 字符串） #####"
-            # 前 6 个必须内建（=y），否则平板无声 / 触摸失灵。
-            for d in wcd938x wsa881x bolero swr_dmic nt36532 novatek; do
+            # 只有触摸驱动必须内建（缺了 = 触摸失灵）。
+            for d in nt36532 novatek; do
               n=$(strings "$IMG" | grep -ci "$d" || true)
               if [ "${n:-0}" -gt 0 ]; then st=OK; else st=MISS; fail=1; fi
               printf "  %-16s %-5s (%s)\n" "$d" "$st" "$n"
             done
-            # qca_cld / exfat 必须**不**内建 —— 真机 /vendor/lib/modules 里已有
-            # exfat.ko 与 qca_cld3_qca6490.ko，内建会重复注册同类型，
-            # 导致 exfat 挂载 -EBUSY / WLAN 初始化失败。所以这两项 MISS 才是对的。
-            for d in qca_cld exfat; do
+            # 以下驱动必须**不**内建 —— 真机 /vendor/lib/modules 里已有同名 .ko：
+            #   qca_cld / exfat       → 内建会重复注册同类型（挂载 -EBUSY / WLAN 失败）
+            #   techpack/audio 全家桶 → 内建会与 47 个 audio_*.ko 导出同名符号
+            #     （module.c verify_export_symbols → exports duplicate symbol → 拒载）
+            #     真机实证：snd_event_dlkm 15 次 / q6_pdr 2 / swr 2 / wcd_core 2 /
+            #     cs35l41 1，外加 565 次 "ASoC: no backend DAIs" → 无声。
+            #     原厂 Image 不含这些内建符号（audio_pdr_register=0 等）。
+            # 注意：不能用 wcd938x/bolero 判内建 —— DTS 里的 "qcom,wcd938x-codec"
+            # 会被编进 Image（175 处），会假阳性；只用函数导出符号判。
+            for d in qca_cld exfat snd_event_client_deregister audio_pdr_deregister; do
               n=$(strings "$IMG" | grep -ci "$d" || true)
-              if [ "${n:-0}" -eq 0 ]; then st="OK(未内建)"; else st=WARN; fi
-              printf "  %-16s %-11s (%s)\n" "$d" "$st" "$n"
-              [ "$st" = WARN ] && echo "  WARN: $d 被内建了，可能与 /vendor 的 .ko 重复注册"
+              if [ "${n:-0}" -eq 0 ]; then st="OK(未内建)"; else st=WARN; fail=1; fi
+              printf "  %-30s %-11s (%s)\n" "$d" "$st" "$n"
+              [ "$st" = WARN ] && echo "  WARN: $d 被内建了，可能与 /vendor 的 .ko 重复注册/重复导出符号"
             done
             echo
             echo "##### 7b. 模块加载必需的已导出符号（厂商 .ko 依赖） #####"
