@@ -1,18 +1,18 @@
-=== build Sat Dec 26 12:25:14 UTC 2026 ===
+=== build Sat Dec 26 15:27:39 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 49589968 Dec 26 12:25 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 44596944 Dec 26 15:27 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervmqxpcs) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 26 12:05:36 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervmqxpcs) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sat Dec 26 15:22:10 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
-System.map 符号总数: 154552
-  OK    ksu_handle_umount @ ffffff8010ec2f6c
-  OK    ksu_supercall_handle_ioctl @ ffffff8010ec1c98
-  OK    ksu_install_fd @ ffffff8010ec1dc4
+System.map 符号总数: 139774
+  OK    ksu_handle_umount @ ffffff8010ecb258
+  OK    ksu_supercall_handle_ioctl @ ffffff8010ec9f84
+  OK    ksu_install_fd @ ffffff8010eca0b0
   MISS  susfs_init
   MISS  susfs_add_sus_path
 
@@ -46,7 +46,7 @@ OK: do_execve / compat_do_execve 的 sucompat 调用未传 NULL argv
 (无独立 dtb，正常)
 
 ##### 5. built-in / module 统计 #####
-built-in(=y): 1814
+built-in(=y): 1819
 module(=m)  : 8
 
 ##### 6. 开机关键 config #####
@@ -65,14 +65,12 @@ module(=m)  : 8
   MODULE_FORCE_LOAD            CONFIG_MODULE_FORCE_LOAD=y
 
 ##### 7. 驱动内建（按 Image 字符串） #####
-  wcd938x          OK    (174)
-  wsa881x          OK    (116)
-  bolero           OK    (100)
-  swr_dmic         OK    (8)
   nt36532          OK    (17)
   novatek          OK    (27)
-  qca_cld          OK(未内建) (0)
-  exfat            OK(未内建) (0)
+  qca_cld                        OK(未内建) (0)
+  exfat                          OK(未内建) (0)
+  snd_event_client_deregister    OK(未内建) (0)
+  audio_pdr_deregister           OK(未内建) (0)
 
 ##### 7b. 模块加载必需的已导出符号（厂商 .ko 依赖） #####
   __dynamic_pr_debug           OK   
@@ -88,14 +86,14 @@ module(=m)  : 8
   write_kbuf                   OK   
 
 ##### 7c. 厂商 .ko undef 全量交叉校验 #####
-  由 System.map 提取导出符号: 13145
-  清单 1,513 个符号；内核导出表 13,145
-  已知闭源缺口 0；模块间自解析 23  [perko.json 精确判定]
+  由 System.map 提取导出符号: 12570
+  清单 1,513 个符号；内核导出表 12,570
+  已知闭源缺口 0；模块间自解析 425  [vendor_ko_exports.json 真实导出表 + 内置特例]
   OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖
 
 ##### 7d. 厂商 .ko CRC 契约校验（诊断，非致命） #####
-  Module.symvers 行数: 13145
-new kernel exports : 13145 symbols
+  Module.symvers 行数: 12570
+new kernel exports : 12570 symbols
 factory needs      : 1089 symbols（另有 16 个模块间符号不计）
 
 ==============================================================
