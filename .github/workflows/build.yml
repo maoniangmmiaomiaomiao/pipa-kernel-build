@@ -161,6 +161,21 @@ jobs:
           python3 scripts/fix_nova_419_hooks.py "$PWD/k"
           python3 scripts/fix_nova_419_hooks.py "$PWD/k" --check
 
+      - name: Fix Nova 4.19 sucompat NULL argv (kernel panic 根因)
+        run: |
+          # 缺陷 6（真机 pstore 实证，baseline 包 uptime 126.44s）：
+          #   4.19 fs/exec.c 在 ksu_execveat_hook == false 时调用
+          #     ksu_handle_execveat_sucompat(AT_FDCWD, &filename, NULL, NULL, NULL)
+          #   Nova 命中 su 路径后解引用 argv（*((struct user_arg_ptr*)argv)），
+          #   argv == NULL → 读地址 0 → NULL pointer dereference → panic。
+          #   崩溃点：pc : ksu_handle_execveat_sucompat+0xc4/0x17c，
+          #           Process http-shell (pid 10966)，call trace do_execve。
+          #   触发条件：任意 allowed uid 进程执行 su（面具装完自检、刷脸解锁
+          #   时管理器探活都会触发）。
+          # 修两层：fs/exec.c 两处调用补 &argv/&envp；Nova 侧补 NULL 防御。
+          python3 scripts/fix_nova_419_sucompat_argv.py "$PWD/k"
+          python3 scripts/fix_nova_419_sucompat_argv.py "$PWD/k" --check
+
       - name: Align Nova <-> SUSFS v2.3.0 interfaces
         run: python3 scripts/align_nova_susfs.py "$PWD/k"
 
@@ -656,6 +671,54 @@ jobs:
               fi
             else
               echo "  SKIP  未找到 ksu_main.o，无法做钩子唯一性检查"
+            fi
+            echo
+            echo "##### 3a2. sucompat argv 非空回归门（NULL argv panic） #####"
+            # 真机实证：4.19 fs/exec.c 传 NULL argv/envp → Nova 解引用 → 读地址 0
+            # → oops → panic（pc : ksu_handle_execveat_sucompat+0xc4，Process http-shell）。
+            # 这里做源级 + 目标文件级双重门禁：
+            #   1. fs/exec.c 不得残留 NULL, NULL, NULL 形态的 sucompat 调用；
+            #   2. 两处调用必须传 &argv / &envp（do_execve + compat_do_execve）；
+            #   3. Nova sucompat.c 必须有 argv/envp 的 NULL 防御；
+            #   4. fs/exec.o 里 sucompat 调用的前一条指令不得把 x2 置零（x2 = argv）。
+            argv_fail=0
+            n_null=$(grep -c 'ksu_handle_execveat_sucompat((int \*)AT_FDCWD, &filename, NULL, NULL, NULL)' k/fs/exec.c || true)
+            if [ "$n_null" = "0" ]; then
+              echo "  OK    fs/exec.c 无 NULL argv 调用残留"
+            else
+              echo "  FAIL  fs/exec.c 仍有 $n_null 处 NULL argv 调用"
+              argv_fail=1
+            fi
+            n_ok=$(grep -c 'ksu_handle_execveat_sucompat((int \*)AT_FDCWD, &filename, &argv, &envp' k/fs/exec.c || true)
+            if [ "$n_ok" -ge 2 ]; then
+              echo "  OK    fs/exec.c sucompat 调用传 &argv/&envp（$n_ok 处）"
+            else
+              echo "  FAIL  fs/exec.c 传 &argv/&envp 的调用只有 $n_ok 处（期望 >=2）"
+              argv_fail=1
+            fi
+            for pat in 'argv_user ? get_user_arg_ptr' 'struct user_arg_ptr safe_argv = { 0 };' 'if (envp_user) {'; do
+              if grep -qF "$pat" k/KernelSU/kernel/feature/sucompat.c; then
+                echo "  OK    sucompat.c 含防御: $pat"
+              else
+                echo "  FAIL  sucompat.c 缺少防御: $pat"
+                argv_fail=1
+              fi
+            done
+            EXECOBJ=$(find k/out -path '*/fs/exec.o' | head -1)
+            if [ -n "$EXECOBJ" ] && [ -f "$EXECOBJ" ]; then
+              OBJDUMP=$(command -v ${CROSS_COMPILE}objdump || echo objdump)
+              if python3 verify/sucompat_argv_gate.py "$EXECOBJ" "$OBJDUMP"; then
+                echo "  OK    fs/exec.o 中 sucompat 调用前未把 argv(x2) 置零"
+              else
+                echo "  FAIL  fs/exec.o 中仍有 sucompat 调用把 argv(x2) 置零"
+                argv_fail=1
+              fi
+            else
+              echo "  SKIP  未找到 fs/exec.o"
+            fi
+            if [ "$argv_fail" != "0" ]; then
+              echo "::error::sucompat argv 回归门未通过（NULL argv 会 panic）"
+              exit 1
             fi
             echo
             echo "##### 3b. KPM 注入校验（查 Image 而非 System.map） #####"
