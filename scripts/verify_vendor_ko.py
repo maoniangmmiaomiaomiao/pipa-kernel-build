@@ -159,8 +159,13 @@ def main() -> int:
     exports_json = sys.argv[4] if len(sys.argv) > 4 else ""
 
     if exports_json:
+        # 真实导出表 + 内置导出者表取并集：
+        # 内置表里的 hal_qca6490_attach 等特例不在 43 个 .ko 的 __ksymtab 里
+        # （qca_cld3_qca6490.ko 自身把它记为 UND，但运行时由另一 wlan 实例解析），
+        # 只靠导出表会漏掉 → 必须并回 EXPLICIT_EXPORTERS。
         self_resolved = load_vendor_exports(exports_json) & need
-        mode = "vendor_ko_exports.json 真实导出表"
+        self_resolved |= {s for s in EXPLICIT_EXPORTERS if s in need}
+        mode = "vendor_ko_exports.json 真实导出表 + 内置特例"
     elif perko:
         self_resolved = load_self_resolved(perko, need)
         mode = "perko.json + 内置导出者表"
