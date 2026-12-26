@@ -6,7 +6,7 @@
 43 个厂商 .ko 中 25 个音频模块 + 2 个 WLAN 模块依赖 __dynamic_pr_debug /
 __dynamic_dev_dbg，一旦内核 CONFIG_DYNAMIC_DEBUG=n 就会静默失效（无声无 WiFi）。
 
-用法: verify_vendor_ko.py <ksymtab_exports.txt> <vendor_ko_undef.txt> [perko.json]
+用法: verify_vendor_ko.py <ksymtab_exports.txt> <vendor_ko_undef.txt> [perko.json] [vendor_ko_exports.json]
 
 第三参数 perko.json 是「每个 .ko 的 undef 清单」的映射：
     {"audio_q6.ko": ["__dynamic_dev_dbg", ...], ...}
@@ -55,6 +55,30 @@ def load_set(path: str) -> set:
     with open(path) as f:
         return {line.strip() for line in f
                 if line.strip() and not line.startswith('#')}
+
+
+def load_vendor_exports(path: str) -> set:
+    """从真实 .ko 的 __ksymtab_* 导出表读取「厂商模块之间互相提供」的符号。
+
+    为什么要有这个（2026-12-26）：
+      摘掉 techpack/audio 内建后（修无声/重复符号），厂商音频 .ko 之间互相引用的
+      符号（audio_q6.ko 的 373 个 adm_* / afe_* 等）不再由内核提供，而由
+      另一个厂商 .ko 导出。旧的 EXPLICIT_EXPORTERS 硬编码只有 23 个，
+      覆盖不了 → CI 报 "FATAL 仍有 402 个未解释的缺失"。
+      真实数据来源：对真机 /vendor/lib/modules/*.ko 的 readelf -s 取
+      __ksymtab_<name> 条目，共 43 个模块 / 641 个导出符号，
+      其中 need ∩ vendor_exports = 424（含旧硬编码的 22 个 + 新 402 个）。
+      文件：configs/vendor_ko_exports.json  {"audio_q6.ko": ["adm_close", ...], ...}
+    """
+    try:
+        with open(path) as f:
+            d = json.load(f)
+    except Exception:
+        return set()
+    out = set()
+    for syms in d.values():
+        out.update(syms)
+    return out
 
 
 def load_self_resolved(path: str, need: set) -> set:
@@ -132,10 +156,14 @@ def main() -> int:
     exported = load_set(sys.argv[1])
     need = load_set(sys.argv[2])
     perko = sys.argv[3] if len(sys.argv) > 3 else ""
+    exports_json = sys.argv[4] if len(sys.argv) > 4 else ""
 
-    if perko:
+    if exports_json:
+        self_resolved = load_vendor_exports(exports_json) & need
+        mode = "vendor_ko_exports.json 真实导出表"
+    elif perko:
         self_resolved = load_self_resolved(perko, need)
-        mode = "perko.json 精确判定"
+        mode = "perko.json + 内置导出者表"
     else:
         self_resolved = {s for s in EXPLICIT_EXPORTERS if s in need}
         mode = "内置导出者表（未提供 perko.json）"

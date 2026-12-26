@@ -851,8 +851,14 @@ jobs:
               # 此时「模块间自解析」的判定是猜的 —— 实测 run #88 报 23 个。
               # perko.json 就在仓库里（按 .ko 记录各自 undef），传进去才能精确区分
               # 「内核该导出却没有」与「由另一个厂商 .ko 导出」。
+              # 第 4 参数 configs/vendor_ko_exports.json：从真机 43 个 .ko 的
+              # __ksymtab_* 导出的真实符号表（641 个）。摘掉 techpack/audio 内建后，
+              # 音频 .ko 之间互相引用的 402 个符号（audio_q6.ko 的 adm_*/afe_* 等）
+              # 由这些 .ko 互相提供，不再是内核提供；旧的内置导出者表只有 23 个，
+              # 会误报 "FATAL 仍有 402 个未解释的缺失"。有了这张表就能精确判定。
               python3 scripts/verify_vendor_ko.py /tmp/ksymtab_exports.txt \
-                configs/vendor_ko_undef.txt configs/vendor_ko_perko.json || fail=1
+                configs/vendor_ko_undef.txt configs/vendor_ko_perko.json \
+                configs/vendor_ko_exports.json || fail=1
             else
               echo "  SKIP 未找到 configs/vendor_ko_undef.txt"
             fi
