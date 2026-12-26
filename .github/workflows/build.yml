@@ -280,6 +280,21 @@ jobs:
           #   [-Werror,-Wimplicit-function-declaration]
           python3 scripts/patch_camera_missing_decl.py k
 
+      - name: Fix arm-smmu duplicate initcall (already registered 噪声)
+        run: |
+          # 本树把两份 upstream 初始化逻辑合并进来了：
+          #   drivers/iommu/arm-smmu.c 里 arm_smmu_init()（subsys_initcall）和
+          #   arm_smmu_driver_init()（subsys_initcall）都注册同一个
+          #   arm_smmu_driver → 第二个必然 -EBUSY，真机 boot log 打印
+          #     [0.647040] Error: Driver 'arm-smmu' is already registered, aborting...
+          #   功能不受影响（第一个已注册），但属死代码 + 日志噪声。
+          # 脚本删除尾部重复块，并把 MODULE 下的 legacy_bus_init 调用并回
+          # arm_smmu_init，保持模块构建行为不变。
+          python3 scripts/fix_arm_smmu_dup_init.py "$PWD/k"
+          python3 scripts/fix_arm_smmu_dup_init.py "$PWD/k" --check
+          echo "=== arm-smmu 注册点 ==="
+          grep -n "platform_driver_register(&arm_smmu_driver)" k/drivers/iommu/arm-smmu.c
+
       - name: Integrate miev (MIUI Event) driver
         run: |
           # cdev_tevent_* 由小米私有驱动 drivers/staging/miev 提供，未随 OSS 树发布。
@@ -702,6 +717,24 @@ jobs:
               fi
             else
               echo "  SKIP  未找到 ksu_main.o，无法做钩子唯一性检查"
+            fi
+            echo
+            echo "##### 3a3. arm-smmu 重复 initcall 回归门 #####"
+            # 真机 boot log 曾报 Driver 'arm-smmu' is already registered：
+            # arm_smmu_init() 与 arm_smmu_driver_init() 两个 subsys_initcall
+            # 都注册同一个 arm_smmu_driver。修复后必须只剩一处注册。
+            smmu_src="k/drivers/iommu/arm-smmu.c"
+            if [ -f "$smmu_src" ]; then
+              n_reg=$(grep -c 'platform_driver_register(&arm_smmu_driver)' "$smmu_src" || true)
+              n_dup_init=$(grep -c 'static int __init arm_smmu_driver_init' "$smmu_src" || true)
+              if [ "$n_reg" = "1" ] && [ "$n_dup_init" = "0" ]; then
+                echo "  OK    arm_smmu_driver 注册点 1 处，无重复 initcall"
+              else
+                echo "  FAIL  arm_smmu_driver 注册点 $n_reg 处（期望 1），重复 init $n_dup_init 处（期望 0）"
+                exit 1
+              fi
+            else
+              echo "  SKIP  未找到 arm-smmu.c"
             fi
             echo
             echo "##### 3a2. sucompat argv 非空回归门（NULL argv panic） #####"
