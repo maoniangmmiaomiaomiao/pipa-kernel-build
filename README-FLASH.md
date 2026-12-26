@@ -2,6 +2,17 @@
 
 SukiSU Nova（内置模式）+ KPM + SUSFS v2.3.0
 
+> **2026-12-26 修复（NULL argv panic）**：4.19 的 `fs/exec.c` 在
+> `ksu_execveat_hook == false` 时调用 `ksu_handle_execveat_sucompat(..., NULL, NULL, NULL)`，
+> Nova 命中 `su` 路径后解引用 argv → 读地址 0 → oops → panic。
+> 真机 pstore 实证：`pc : ksu_handle_execveat_sucompat+0xc4/0x17c`，
+> `Process http-shell (pid 10966)`，call trace `do_execve`，uptime 126.44s。
+> 触发条件：任意 allowed uid 进程执行 `su`（面具装完自检、刷脸解锁时管理器探活）。
+> 已修：`fs/exec.c` 两处调用补 `&argv/&envp`；Nova `sucompat.c` / `adb_root.c`
+> 补 NULL 防御；CI 加 `3a2 sucompat argv 非空回归门`（源级 + fs/exec.o 反汇编级）。
+> 新包：`pipa-Nova-KPM-{susfs,nosusfs-BASELINE}-20261226-*.zip`，
+> 对应临时启动镜像 `boot_{susfs,baseline}_fix2_20261226.img`。
+
 ---
 
 ## 这个包是什么
