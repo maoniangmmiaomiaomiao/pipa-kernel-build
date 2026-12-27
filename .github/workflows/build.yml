@@ -18,6 +18,10 @@ on:
         description: "Enable SUSFS v2.3.0 (overlay replaces tree-native v1.5.7)"
         type: boolean
         default: true
+      diag_trace:
+        description: "TEMP DIAG: instrument kernel_init/free_initmem to locate boot hang"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -294,6 +298,14 @@ jobs:
           python3 scripts/fix_arm_smmu_dup_init.py "$PWD/k" --check
           echo "=== arm-smmu 注册点 ==="
           grep -n "platform_driver_register(&arm_smmu_driver)" k/drivers/iommu/arm-smmu.c
+
+      - name: TEMP DIAG instrument kernel_init / free_initmem
+        if: ${{ inputs.diag_trace }}
+        run: |
+          python3 scripts/diag_trace_kernel_init.py "$PWD/k" --check >/dev/null 2>&1 || true
+          python3 scripts/diag_trace_kernel_init.py "$PWD/k"
+          echo "=== DIAG 标记确认 ==="
+          grep -c 'DIAG-' k/init/main.c k/arch/arm64/mm/init.c k/mm/page_alloc.c
 
       - name: Integrate miev (MIUI Event) driver
         run: |
