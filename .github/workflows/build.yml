@@ -22,6 +22,10 @@ on:
         description: "TEMP DIAG: instrument kernel_init/free_initmem to locate boot hang"
         type: boolean
         default: true
+      board_pipa:
+        description: "Bisect: enable the three pipa board options (MACH_XIAOMI_PIPA / TECHPACK_CAMERA_XIAOMI_TABLET / AIROHA_GPS)"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -406,8 +410,18 @@ jobs:
             -d KSU_SUSFS_PRIORITY_UID_FILTER \
             -d LTO_CLANG \
             -d MODULE_SIG_SHA512 -d MODULE_SIG_HASH \
-            -e MODULE_FORCE_LOAD \
-            -e MACH_XIAOMI_PIPA -e TECHPACK_CAMERA_XIAOMI_TABLET -e AIROHA_GPS
+            -e MODULE_FORCE_LOAD
+          # 三项 pipa 板级选项单独成步，便于二分（bisect）:
+          #   board_pipa=false 时把三项显式关掉，隔离「板级配置引入的代码」
+          #   与「更早的 Nova/KPM 改动」这两个嫌疑。
+          if [ "${{ inputs.board_pipa }}" = "true" ]; then
+            scripts/config --file out/.config \
+              -e MACH_XIAOMI_PIPA -e TECHPACK_CAMERA_XIAOMI_TABLET -e AIROHA_GPS
+          else
+            echo "[-] board_pipa=false: 关闭 MACH_XIAOMI_PIPA / CAMERA_TABLET / AIROHA_GPS"
+            scripts/config --file out/.config \
+              -d MACH_XIAOMI_PIPA -d TECHPACK_CAMERA_XIAOMI_TABLET -d AIROHA_GPS
+          fi
           # MACH_XIAOMI_PIPA=y（pipa.config 里的板级选项，原厂 defconfig 没带）：
           #   · drivers/power/supply/Makefile: obj-$(CONFIG_MACH_XIAOMI_PIPA) += maxim_pipa/
           #     → 编入 ds28e16 电池认证（ds28e16_slave.c 注册 batt_verify_slave power_supply）。
