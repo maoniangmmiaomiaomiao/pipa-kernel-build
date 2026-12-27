@@ -180,7 +180,7 @@ BULK_HEAD_OLD = """\tcount = min(pcp->count, count);
 
 BULK_HEAD_NEW = """\tcount = min(pcp->count, count);
 \tif (diag_fi_active)
-\t\tpr_err("DIAG-BULK: enter count=%d pcp_count=%d high=%d batch=%d l=%d%d%d\n",
+\t\tpr_err("DIAG-BULK: enter count=%d pcp_count=%d high=%d batch=%d l=%d%d%d\\n",
 \t\t       count, pcp->count, pcp->high, pcp->batch,
 \t\t       list_empty(&pcp->lists[0]),
 \t\t       list_empty(&pcp->lists[1]),
@@ -195,7 +195,7 @@ BULK_SPIN_OLD = """\t\tdo {
 BULK_SPIN_NEW = """\t\tdo {
 \t\t\tdiag_spin++;
 \t\t\tif (diag_fi_active && (diag_spin < 4 || !(diag_spin & 0xFFFF)))
-\t\t\t\tpr_err("DIAG-BULKSPIN: spin=%lu mt=%d cnt=%d l=%d%d%d\n",
+\t\t\t\tpr_err("DIAG-BULKSPIN: spin=%lu mt=%d cnt=%d l=%d%d%d\\n",
 \t\t\t\t       diag_spin, migratetype, pcp->count,
 \t\t\t\t       list_empty(&pcp->lists[0]),
 \t\t\t\t       list_empty(&pcp->lists[1]),
@@ -227,7 +227,7 @@ BULK_END_NEW = """\t\t__free_one_page(page, page_to_pfn(page), zone, 0, mt);
 \t}
 \tspin_unlock(&zone->lock);
 \tif (diag_fi_active)
-\t\tpr_err("DIAG-BULK: done spin=%lu count=%d\n", diag_spin, count);
+\t\tpr_err("DIAG-BULK: done spin=%lu count=%d\\n", diag_spin, count);
 }
 """
 
