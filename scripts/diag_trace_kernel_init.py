@@ -98,7 +98,7 @@ PAGE_OLD = """\t\tfree_reserved_page(page);
 """
 
 PAGE_NEW = """\t\tfree_reserved_page(page);
-\t\tif (diag_fi_active && !(pages & 0xF))
+\t\tif (diag_fi_active)
 \t\t\tpr_err("DIAG-FRA: pages=%lu pos=%px pfn=%lx flags=%lx\\n",
 \t\t\t       pages, pos, page_to_pfn(page), (unsigned long)page->flags);
 \t}
@@ -116,13 +116,13 @@ FUP_OLD = """\tif (!free_unref_page_prepare(page, pfn))
 }
 """
 
-FUP_NEW = """\tif (diag_fi_active && !(pfn & 0xF))
+FUP_NEW = """\tif (diag_fi_active)
 \t\tpr_err("DIAG-FUP: pfn=%lx cpu=%d\\n", pfn, smp_processor_id());
 
 \tif (!free_unref_page_prepare(page, pfn))
 \t\treturn;
 
-\tif (diag_fi_active && !(pfn & 0xF))
+\tif (diag_fi_active)
 \t\tpr_err("DIAG-FUP: prepared pfn=%lx flags=%lx\\n",
 \t\t       pfn, (unsigned long)page->flags);
 
