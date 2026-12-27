@@ -1,18 +1,18 @@
-=== build Sun Dec 27 11:50:30 UTC 2026 ===
+=== build Sun Dec 27 16:43:48 UTC 2026 ===
 
 ##### 1. Image 基本信息 #####
--rw-r--r-- 1 runner runner 44596944 Dec 27 11:50 k/out/arch/arm64/boot/Image
+-rw-r--r-- 1 runner runner 44596944 Dec 27 16:43 k/out/arch/arm64/boot/Image
 k/out/arch/arm64/boot/Image: Linux kernel ARM64 boot executable Image, little-endian, 4K pages
 
 ##### 2. vermagic #####
-Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervmqxpcs) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sun Dec 27 11:41:18 UTC 2026
+Linux version 4.19.157-perf-g240e1d0a5f52 (runner@runnervmqxpcs) (Proton clang version 13.0.0 (https://github.com/llvm/llvm-project b4fd512c36ca344a3ff69350219e8b0a67e9472a), GNU ld (GNU Binutils) 2.36.1) #1 SMP PREEMPT Sun Dec 27 16:35:55 UTC 2026
 4.19.157-perf-g240e1d0a5f52 SMP preempt mod_unload modversions aarch64
 
 ##### 3. KSU / SUSFS / KPM / 小米私有符号 #####
-System.map 符号总数: 139778
-  OK    ksu_handle_umount @ ffffff8010ed62d8
-  OK    ksu_supercall_handle_ioctl @ ffffff8010ed5004
-  OK    ksu_install_fd @ ffffff8010ed5130
+System.map 符号总数: 139779
+  OK    ksu_handle_umount @ ffffff8010ed6390
+  OK    ksu_supercall_handle_ioctl @ ffffff8010ed50bc
+  OK    ksu_install_fd @ ffffff8010ed51e8
   MISS  susfs_init
   MISS  susfs_add_sus_path
 
@@ -89,14 +89,14 @@ module(=m)  : 8
   write_kbuf                   OK   
 
 ##### 7c. 厂商 .ko undef 全量交叉校验 #####
-  由 System.map 提取导出符号: 12570
-  清单 1,513 个符号；内核导出表 12,570
+  由 System.map 提取导出符号: 12571
+  清单 1,513 个符号；内核导出表 12,571
   已知闭源缺口 0；模块间自解析 425  [vendor_ko_exports.json 真实导出表 + 内置特例]
   OK   除已归档缺口外，全部 undef 均已被内核导出表覆盖
 
 ##### 7d. 厂商 .ko CRC 契约校验（诊断，非致命） #####
-  Module.symvers 行数: 12570
-new kernel exports : 12570 symbols
+  Module.symvers 行数: 12571
+new kernel exports : 12571 symbols
 factory needs      : 1089 symbols（另有 16 个模块间符号不计）
 
 ==============================================================
